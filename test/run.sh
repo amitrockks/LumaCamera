@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")/.."
+node --test test/cameras.test.cjs
+temp=$(mktemp -d)
+trap 'rm -rf "$temp"' EXIT
+java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -d "$temp" app/src/main/java/app/luma/pocket/CameraPlan.java test/CameraPlanTest.java
+java -cp "$temp" app.luma.pocket.CameraPlanTest

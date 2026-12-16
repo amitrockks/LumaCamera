@@ -1,0 +1,112 @@
+// Local Chromium integration test. Camera streams and Android bridge responses are simulated.
+const fs=require('node:fs');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const {chromium}=require('playwright');
+const load=(name,enc='utf8')=>fs.readFileSync(path.join(__dirname,'../app/src/main/assets',name),enc);
+const data=(name,mime)=>'data:'+mime+';base64,'+load(name,'base64');
+const css=load('style.css')
+ .replaceAll('400Regular.woff',data('400Regular.woff','font/woff'))
+ .replaceAll('700Bold.woff',data('700Bold.woff','font/woff'))
+ .replaceAll('dusk-portrait.webp',data('dusk-portrait.webp','image/webp'))
+ .replaceAll('dusk.webp',data('dusk.webp','image/webp'));
+const body=load('index.html').replace('./aperture.svg',data('aperture.svg','image/svg+xml'))
+ .replace('<!--STYLE-->','<style>'+css+'</style>')
+ .replace('<!--CODE-->',()=>'<script>'+load('media.js')+'\n'+load('app.js')+'</script>');
+(async()=>{
+ const exec=process.env.CHROME_BIN;
+ const browser=await chromium.launch({headless:true,...exec?{executablePath:exec}:{}});
+ try{
+  const p=await browser.newPage({viewport:{width:384,height:780},isMobile:true,hasTouch:true});
+  const failures=[];p.on('pageerror',err=>{failures.push(err.message);console.error(err);});
+  await p.route('**/*',route=>route.fulfill({contentType:'text/html',body}));
+  await p.addInitScript(()=>{
+   const devices=[['normal','camera 0, facing back'],['working','camera 2, facing back'],['selfie','camera 1, facing front'],['extra','USB Camera'],['other','']].map(([deviceId,label])=>({deviceId,label,kind:'videoinput'}));
+   window.trials=[];window.fail=['selfie','normal'];window.calls=[];window.denied=false;
+   window.LumaPhone={
+     requestCamera(){setTimeout(()=>window.phoneResult(!window.denied),20);},
+     listCameras(n){setTimeout(()=>window.androidInputs(n,[
+       {label:'Back 2',id:'c1:2',side:'environment',hint:'Android camera · 1.8 mm'},
+       {label:'Back 0',id:'c1:0',side:'environment',hint:'Camera group · 2 lenses'},
+       {label:'Back 3 via 0',id:'c1:0#3',side:'environment',hint:'Individual lens · 6.2 mm'},
+       {label:'Front 1',id:'c1:1',side:'user',hint:'Android camera · 3.2 mm'}]),20);},
+     openPhoto(k,v){window.calls.push([k,v]);}
+   };
+   window.LumaGallery={
+      begin(m,n){this.mime=m;this.size=n;this.bytes=0;return true;},
+      append(s){this.bytes+=atob(s).length;return true;},
+      finish(){return this.bytes===this.size&&this.bytes>100;},abort(){}
+   };
+   const media=navigator.mediaDevices;
+   media.enumerateDevices=async()=>devices;
+   media.getUserMedia=async({video})=>{
+     const id=video.deviceId?.exact||(video.facingMode?.exact==='user'?'selfie':'normal');
+     trials.push(id);
+     if(fail.includes(id))throw new DOMException('Camera failed','NotReadableError');
+     const c=document.createElement('canvas');c.width=640;c.height=480;
+     const ctx=c.getContext('2d');
+     const stream=c.captureStream(25),t=stream.getVideoTracks()[0];
+     const draw=()=>{ctx.fillStyle='#455067';ctx.fillRect(0,0,c.width,c.height);
+       ctx.fillStyle='#ffffff';ctx.font='bold 33px sans-serif';ctx.fillText(id+' · '+Date.now(),80,200);
+       if(t.readyState==='live')requestAnimationFrame(draw);};draw();
+     Object.defineProperty(t,'label',{value:devices.find(d=>d.deviceId===id)?.label||''});
+     t.getSettings=()=>({deviceId:id,facingMode:id==='selfie'?'user':id==='working'?'environment':''});
+     return stream;
+   };
+  });
+  const tap=s=>p.locator(s).click({timeout:4500});
+  const shot=async k=>{if(process.env.SHOTS){await p.screenshot({path:path.join(process.env.SHOTS,k+'.png')});}};
+  const active=async k=>p.waitForFunction(id=>document.querySelector('main').dataset.state==='live'&&document.querySelector('video').srcObject.getVideoTracks()[0].getSettings().deviceId===id,k,{timeout:6000});
+  const prefs=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('luma-preferences-v1')));
+  await p.goto('https://appassets.androidplatform.net/');
+  await p.evaluate(()=>document.fonts.ready);await shot('idle');
+  await tap('#recover');await p.waitForSelector('[data-input="4"]');await shot('menu');
+  assert.deepEqual(await p.evaluate(()=>trials),[]);
+  await tap('#scan');await active('working');await tap('#source');await tap('#pinNow');
+  assert.equal((await prefs()).preferred,'working');await shot('liveMenu');
+  await tap('[data-input="2"]');await active('working');
+  assert.deepEqual(await p.evaluate(()=>trials),['working','selfie','working']);
+  await tap('#shutter');await tap('#save');
+  await p.waitForFunction(()=>document.querySelector('#save span').textContent==='Saved',null,{timeout:7000});
+  assert.equal(await p.evaluate(()=>LumaGallery.mime),'image/jpeg');
+  await tap('#closeBtn');await tap('#switchBtn');await shot('savedMenu');
+  assert.match(await p.locator('[data-input="1"]').textContent(),/Photo saved/);
+  await tap('#nativePath');await p.waitForSelector('[data-input="3"]');await shot('android');
+  await tap('[data-input="2"]');
+  assert.deepEqual(await p.evaluate(()=>calls),[['c1:0#3','']]);
+  await p.evaluate(()=>androidPreference('c1:0#3','Back 3 via 0'));
+  await p.reload();await tap('#enable');
+  assert.deepEqual(await p.evaluate(()=>calls),[['c1:0#3','c1:0#3']]);
+  await p.evaluate(()=>androidPreference('',''));
+  await tap('#enable');await active('working');
+  await p.evaluate(()=>window.fail=[]);await tap('#source');await tap('[data-key="user"]');
+  await active('selfie');await tap('#source');await tap('#pinNow');await tap('#closeBtn');
+  await p.reload();await p.evaluate(()=>window.fail=[]);await tap('#enable');await active('selfie');
+  assert.deepEqual(await p.evaluate(()=>trials),['selfie']);
+  await tap('#switchBtn');await tap('#scan');await active('working');
+  await tap('[data-mode="video"]');await tap('#shutter');await p.waitForTimeout(1400);await tap('#shutter');
+  await p.waitForSelector('#save',{timeout:5000});await tap('#save');
+  await p.waitForFunction(()=>document.querySelector('#save span').textContent==='Saved',null,{timeout:5000});
+  assert.match(await p.evaluate(()=>LumaGallery.mime),/^video/);
+  await tap('#closeBtn');await tap('#powerBtn');
+  await p.evaluate(()=>window.denied=true);await tap('#enable');await p.waitForSelector('main[data-state="error"]');
+  await shot('denied');await tap('#source');await tap('#nativePath');await p.waitForSelector('#access');
+  await p.evaluate(()=>window.denied=false);await tap('#access');await p.waitForSelector('[data-input="0"]');
+  await tap('#includeAll');await tap('#scan');assert.equal(await p.evaluate(()=>calls.at(-1)[0]),'@all');
+  await p.reload();
+  for(const [width,height] of [[320,568],[360,640],[780,360],[412,882]]){
+    await p.setViewportSize({width,height});await shot('home'+width);
+    await tap('#source');await p.waitForSelector('[data-input="3"]');await shot('menu'+width);
+    assert.ok(await p.evaluate(()=>document.body.scrollWidth<=window.innerWidth && document.querySelector('dialog').scrollWidth<=document.querySelector('dialog').clientWidth+1));
+    await tap('#closeBtn');
+  }
+  await p.setViewportSize({width:360,height:710});
+  await p.evaluate(()=>window.fail=['working','normal']);
+  await tap('#source');await tap('#scan');await p.waitForSelector('main[data-state="error"]');
+  assert.ok(!(await p.evaluate(()=>trials)).includes('selfie'));
+  await shot('scanFailed');await tap('#enable');await p.waitForSelector('#nativePath[aria-pressed="true"]');
+  await p.waitForSelector('[data-input="2"]');await tap('#scan');assert.equal(await p.evaluate(()=>calls.at(-1)[0]),'@rear');
+  await tap('#source');await tap('#includeAll');await tap('#scan');await active('selfie');
+  assert.deepEqual(failures,[]);console.log('PASS: simulated picker, scan, failed switch recovery, gallery photo + video, native routing, saved choices, permissions and layouts.');
+ }finally{await browser.close();}
+})().catch(err=>{console.error(err);process.exitCode=1;});

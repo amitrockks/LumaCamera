@@ -1,0 +1,227 @@
+package app.luma.pocket;
+
+import android.Manifest;
+import android.app.*;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.hardware.camera2.CameraManager;
+import org.json.JSONObject;
+import android.os.Build;
+import android.os.Bundle;
+import android.util.Base64;
+import android.view.*;
+import android.webkit.*;
+import android.widget.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public final class MainActivity extends Activity {
+    private static final int VIDEO = 31, AUDIO = 32, DIRECT = 33;
+    // Used as a secure WebView origin for our in-memory document. Never fetched.
+    private static final String ORIGIN = "https://appassets.androidplatform.net/";
+    private WebView web;
+    private final ExecutorService inventory=Executors.newSingleThreadExecutor();
+    private Gallery gallery;
+    private PermissionRequest audioRequest;
+    private boolean askingCamera;
+    private boolean foreground;
+    private String route=CameraPlan.REAR_SCAN, pinned="";
+
+    static void fitWindow(Activity activity, View root) {
+        activity.getWindow().setStatusBarColor(0xff090a0c);
+        activity.getWindow().setNavigationBarColor(0xff090a0c);
+        if (Build.VERSION.SDK_INT>=35) {
+            root.setOnApplyWindowInsetsListener((v,insets)->{
+                android.graphics.Insets safe=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                v.setPadding(safe.left,safe.top,safe.right,safe.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }
+    }
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackgroundColor(0xff090a0c);
+        fitWindow(this,frame);
+        setContentView(frame);
+        gallery = new Gallery(getContentResolver());
+        try {
+            web = new WebView(this);
+            web.setBackgroundColor(0xff090a0c);
+            frame.addView(web, new FrameLayout.LayoutParams(-1,-1));
+            WebSettings s = web.getSettings();
+            s.setJavaScriptEnabled(true);
+            s.setDomStorageEnabled(true);
+            s.setAllowFileAccess(false);
+            s.setAllowContentAccess(false);
+            s.setBlockNetworkLoads(true);
+            s.setMediaPlaybackRequiresUserGesture(false);
+            s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+            web.setWebViewClient(new WebViewClient(){
+                @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
+                    return true;
+                }
+            });
+            web.setWebChromeClient(new WebChromeClient(){
+                @Override public void onPermissionRequest(PermissionRequest req) {
+                    Uri origin=req.getOrigin();
+                    String[] resources=req.getResources();
+                    if (!foreground || origin==null || !"https".equals(origin.getScheme())
+                        || !"appassets.androidplatform.net".equals(origin.getHost())
+                        || resources.length!=1) { req.deny(); return; }
+                    String type=resources[0];
+                    if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(type) && allowed(Manifest.permission.CAMERA)) {
+                        req.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                    } else if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(type)) {
+                        if (allowed(Manifest.permission.RECORD_AUDIO)) {
+                            req.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                        } else if(audioRequest==null) {
+                            audioRequest=req;
+                            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},AUDIO);
+                        } else req.deny();
+                    } else req.deny();
+                }
+                @Override public void onPermissionRequestCanceled(PermissionRequest request) {
+                    if (audioRequest==request) audioRequest=null;
+                }
+            });
+            web.addJavascriptInterface(gallery,"LumaGallery");
+            web.addJavascriptInterface(new Phone(),"LumaPhone");
+            web.loadDataWithBaseURL(ORIGIN,localPage(),"text/html",null,ORIGIN);
+        } catch(Exception failure) {
+            frame.removeAllViews();
+            Button btn=new Button(this);
+            btn.setText("Open Android photo mode");
+            btn.setOnClickListener(v -> direct());
+            frame.addView(btn,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
+        }
+    }
+
+    private String text(String name) throws IOException {
+        try(InputStream in=getAssets().open(name)) {
+            return new String(read(in),StandardCharsets.UTF_8);
+        }
+    }
+    private byte[] read(InputStream in) throws IOException {
+        ByteArrayOutputStream buf=new ByteArrayOutputStream();
+        byte[] chunk=new byte[16384];
+        int n;
+        while((n=in.read(chunk))!=-1)buf.write(chunk,0,n);
+        return buf.toByteArray();
+    }
+    private String data(String name,String mime) throws IOException {
+        try(InputStream in=getAssets().open(name)) {
+            return "data:"+mime+";base64,"+Base64.encodeToString(read(in),Base64.NO_WRAP);
+        }
+    }
+    private String localPage() throws IOException {
+        String css=text("style.css")
+            .replace("400Regular.woff",data("400Regular.woff","font/woff"))
+            .replace("700Bold.woff",data("700Bold.woff","font/woff"))
+            .replace("dusk-portrait.webp",data("dusk-portrait.webp","image/webp"))
+            .replace("dusk.webp",data("dusk.webp","image/webp"));
+        return text("index.html").replace("./aperture.svg",data("aperture.svg","image/svg+xml"))
+            .replace("<!--STYLE-->","<style>"+css+"</style>")
+            .replace("<!--CODE-->","<script>"+text("media.js")+"\n"+text("app.js")+"</script>");
+    }
+
+    private boolean allowed(String p){return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
+    public final class Phone {
+        @JavascriptInterface public void requestCamera() {
+            runOnUiThread(()->{
+                if(!foreground||web==null||askingCamera)return;
+                if(allowed(Manifest.permission.CAMERA)) answerCamera();
+                else {
+                    askingCamera=true;
+                    requestPermissions(new String[]{Manifest.permission.CAMERA}, VIDEO);
+                }
+            });
+        }
+        @JavascriptInterface public void listCameras(int token) {
+            // Release the synchronous JS bridge while Android queries camera metadata.
+            runOnUiThread(()->{
+                if(!foreground || web==null)return;
+                inventory.execute(()->{
+                    String list=allowed(Manifest.permission.CAMERA)
+                        ?CameraInputs.json(getSystemService(CameraManager.class)).toString():"[]";
+                    runOnUiThread(()->{
+                        if(web!=null && foreground)
+                            web.evaluateJavascript("window.androidInputs("+token+","+list+")",null);
+                    });
+                });
+            });
+        }
+        @JavascriptInterface public void openPhoto(String requested, String remembered) {
+            runOnUiThread(()->{
+                if(foreground && requested!=null){
+                    route=requested; pinned=remembered==null?"":remembered; direct();
+                }
+            });
+        }
+    }
+    private void direct(){
+        if(allowed(Manifest.permission.CAMERA)){
+            Intent intent=new Intent(this,DirectCamera.class);
+            intent.putExtra("route",route).putExtra("pinned",pinned);
+            startActivityForResult(intent,DIRECT);
+        }else requestPermissions(new String[]{Manifest.permission.CAMERA},DIRECT);
+    }
+    @Override protected void onActivityResult(int code,int result,Intent data) {
+        super.onActivityResult(code,result,data);
+        if(code==DIRECT && result==RESULT_OK && data!=null && web!=null) {
+            web.evaluateJavascript("window.androidPreference("+JSONObject.quote(data.getStringExtra("id"))+
+                ","+JSONObject.quote(data.getStringExtra("label"))+")",null);
+        }
+    }
+    private void answerCamera(){
+        askingCamera=false;
+        if(web!=null)web.evaluateJavascript("window.phoneResult("+allowed(Manifest.permission.CAMERA)+")",null);
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants) {
+        super.onRequestPermissionsResult(code,permissions,grants);
+        if (code==VIDEO) answerCamera();
+        if (code==DIRECT) {
+            if(allowed(Manifest.permission.CAMERA))direct();
+            else Toast.makeText(this,"Allow Camera in Android settings for Luma Beta.",Toast.LENGTH_LONG).show();
+        }
+        if(code==AUDIO && audioRequest!=null){
+            PermissionRequest req=audioRequest;audioRequest=null;
+            if(allowed(Manifest.permission.RECORD_AUDIO)&&foreground)
+                req.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+            else req.deny();
+        }
+    }
+    @Override protected void onStart(){super.onStart();foreground=true;if(web!=null)web.onResume();}
+    @Override protected void onStop(){
+        foreground=false;
+        if(web!=null) {
+            web.evaluateJavascript("if(typeof turnOff==='function') turnOff()",null);
+            web.onPause();
+        }
+        super.onStop();
+    }
+    @Override public void onBackPressed() {
+        if(web==null) {finish();return;}
+        web.evaluateJavascript("window.handlePhoneBack ? window.handlePhoneBack() : 'leave'",answer->{
+            if ("\"unsaved\"".equals(answer)) {
+                new AlertDialog.Builder(this).setTitle("Leave Luma?")
+                    .setMessage("Unsaved captures will be lost. Open the gallery to save them first.")
+                    .setNegativeButton("Stay",null).setPositiveButton("Leave",(d,w)->finish()).show();
+            } else if (!"\"handled\"".equals(answer)) finish();
+        });
+    }
+    @Override protected void onDestroy(){
+        if(web!=null) {
+            web.removeJavascriptInterface("LumaGallery");
+            web.removeJavascriptInterface("LumaPhone");
+            web.destroy(); web=null;
+        }
+        inventory.shutdownNow();
+        if(gallery!=null)gallery.abort();
+        super.onDestroy();
+    }
+}
