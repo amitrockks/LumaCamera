@@ -57,12 +57,81 @@ function toast(s) {
   $('toast').hidden=false;
   toastTimer=setTimeout(()=>$('toast').hidden=true,3600);
 }
+// Send a bounded crop of the live preview to the offline decoder. Until Android
+// returns or the watchdog fires, no more frames cross the WebView bridge.
+let qrPaused=false,qrFlight=0,qrSequence=0,qrTimer,qrWatchdog,qrCanvas;
+const scanning=()=>mode==='qr' && state==='live' && track && !document.hidden &&
+  !panel.open && !qrPaused && !changingZoom;
+function stopFrames(){
+  clearTimeout(qrTimer);clearTimeout(qrWatchdog);
+  qrTimer=null;qrFlight=0;
+  if(qrCanvas){qrCanvas.width=1;qrCanvas=null;}
+}
+function queueFrame(delay=255){
+  if(!scanning()||qrTimer||qrFlight)return;
+  qrTimer=setTimeout(()=>{
+    qrTimer=null;
+    if(!scanning())return;
+    const w=feed.videoWidth,h=feed.videoHeight;
+    if(!w||!h||feed.readyState<2||track.muted){queueFrame();return;}
+    // Match the yellow guide and include a margin for the QR quiet zone.
+    const crop=Math.min(w,h)*.9/digital;
+    const size=Math.max(128,Math.min(640,Math.round(crop)));
+    try{
+      if(!qrCanvas)qrCanvas=document.createElement('canvas');
+      if(qrCanvas.width!==size||qrCanvas.height!==size)qrCanvas.width=qrCanvas.height=size;
+      qrCanvas.getContext('2d',{alpha:false}).drawImage(feed,(w-crop)/2,(h-crop)/2,crop,crop,0,0,size,size);
+      const frame=qrCanvas.toDataURL('image/jpeg',.9).split(',')[1];
+      const token=qrFlight=++qrSequence;
+      qrWatchdog=setTimeout(()=>{if(qrFlight===token){qrFlight=0;queueFrame();}},2800);
+      LumaPhone.scanFrame(token,frame);
+    }catch{
+      stopFrames();qrPaused=true;render();
+      toast('Couldn’t scan this preview. Try Android photo mode or select an image.');
+    }
+  },delay);
+}
+window.qrFrameRead=(token,found)=>{
+  if(!qrFlight||token!==qrFlight)return false;
+  clearTimeout(qrWatchdog);qrFlight=0;
+  if(!scanning())return false;
+  if(!found){queueFrame();return false;}
+  qrPaused=true;stopFrames();render();
+  return true;
+};
+window.qrResume=()=>{
+  if(mode!=='qr'||!track)return;
+  qrPaused=false;render();
+};
+function renderScan(){
+  const qr=mode==='qr',live=state==='live';
+  document.body.classList.toggle('reading',qr);
+  $('imageQR').hidden=!qr;
+  $('imageQR').disabled=state==='loading';
+  $('delay').hidden=$('gridBtn').hidden=qr;
+  $('qrGuide').hidden=!qr||!live;
+  $('qrHint').hidden=!qr||!live;
+  $('qrHint').textContent=qrPaused?'Tap the shutter to scan again':'Center a QR code';
+  $('shutter').classList.toggle('paused',qr&&qrPaused);
+  if(qr){
+    $('guides').hidden=true;
+    label($('shutter'),!live?'Start scanning':qrPaused?'Resume scanning':'Pause scanning');
+  }
+  if(scanning())queueFrame(110);
+  else stopFrames();
+}
+$('imageQR').onclick=()=>{
+  stopFrames();turnOff();LumaPhone.pickQrImage();
+};
+
 function hidePanel(){
   if(savingNow)return;
   if(panel.open)panel.close();
   content.replaceChildren();
+  queueFrame();
 }
 function showPanel(title,html,cls='') {
+  stopFrames();
   $('toast').hidden=true;
   $('panelTitle').textContent=title;
   panel.className=cls;
@@ -123,6 +192,7 @@ function render(){
   $('shutter').disabled=!!(busy||loading||stopping||changingZoom);
   $('shutter').classList.toggle('stop',!!(recorder||countdown||starting));
   label($('shutter'),recorder?'Stop recording':countdown||starting?'Cancel':!live?'Enable camera with shutter':mode==='photo'?'Take photo':'Record video');
+  renderScan();
 }
 function message(status,heading,body,action='',second=''){
   state=status;
@@ -136,7 +206,7 @@ function message(status,heading,body,action='',second=''){
 }
 function idle(){
   fault='';offerAndroid=false;
-  message('idle','Camera is off','Photos and videos stay on your device.','Enable camera','Choose camera');
+  message('idle','Camera is off',mode==='qr'?'Scan a code or choose From image.':'Photos and videos stay on your device.','Enable camera','Choose camera');
 }
 function failed(e){
   fault=e.name;
@@ -162,6 +232,7 @@ function cancelDelay(){
   render();
 }
 function release(){
+  stopFrames();qrPaused=false;
   pending?.abort();pending=null;
   if(countdown || starting)cancelDelay();
   if(recorder)endRecording();
@@ -177,7 +248,7 @@ function turnOff(){
   retryExact=false;current=firstChoice();idle();
 }
 async function start(key=current,scan=false,{manual=false,allInputs=false}={}) {
-  if(!scan && key==='@android' && settings.nativePreferred && mode==='photo')
+  if(!scan && key==='@android' && settings.nativePreferred && mode!=='video')
     return direct(settings.nativePreferred.id);
   if(key==='@android')key='preferred2';
   hidePanel();
@@ -256,7 +327,7 @@ $('switchBtn').onclick=()=>cameras();
 let inputRequest=0;
 function direct(request='@rear'){
   hidePanel(); turnOff();
-  LumaPhone.openPhoto(request,settings.nativePreferred?.id||'');
+  LumaPhone.openPhoto(request,settings.nativePreferred?.id||'',mode==='qr');
 }
 window.androidPreference=(id,label)=>{
   if(id){
@@ -443,9 +514,10 @@ $('delay').onclick=()=>{
 };
 $('sound').onclick=()=>{settings.sound=!settings.sound;savePrefs();render();toast(settings.sound?'Microphone requested when recording starts.':'Video sound off');};
 modes.forEach(b=>b.onclick=()=>{
-  mode=b.dataset.mode;
+  mode=b.dataset.mode;qrPaused=false;
   if(!track && settings.nativePreferred)current=mode==='video'?'preferred2':firstChoice();
-  render();
+  if(state==='idle')idle();else render();
+  if(mode==='qr' && !track && state!=='loading')enable();
 });
 
 
@@ -516,6 +588,7 @@ $('shutter').onclick=()=>{
   if(recorder)return endRecording();
   if(countdown||starting)return cancelDelay();
   if(!track)return enable();
+  if(mode==='qr'){qrPaused=!qrPaused;render();return;}
   if(spaceLeft()<5*1024*1024){
     showPanel('Gallery is full',`<p>Save the photos and videos you want to keep, then remove some from this session.</p><button id="viewGallery" class="wide pill primary">Open gallery</button>`);
     $('viewGallery').onclick=()=>gallery();
@@ -657,6 +730,9 @@ function help(){
     <p>Search stops at a live preview. If it looks black or frozen, choose another input. Verify a saved picture before you remember a camera. Android photo mode may list lenses with different numbers.</p>
     <button class="pill subtle wide" id="tryInput">Choose camera</button>
     <button class="pill subtle wide" id="direct">Android photo mode</button>
+    <h3>Scan a QR code</h3>
+    <p>Select Scan and center the code inside the yellow corners. The shutter pauses or resumes scanning. From image reads a saved picture. You can copy a result or choose to open a website or compatible UPI link.</p>
+    <p>QR recognition runs on the phone using ZXing Core 3.5.4. Luma never opens a link or payment app automatically.</p>
     <h3>Taking photos and videos</h3>
     <p>If a photo comes out black, enable Use preview for photos in Settings. This uses the live image for your shot. Torch support depends on the camera.</p>
     <p>Record sound is off by default. The microphone is requested only for videos with sound. Leaving Luma stops recording.</p>

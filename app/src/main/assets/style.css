@@ -267,3 +267,40 @@ option{background:#242427}
   [data-state=idle] .zooms{display:none}
   [data-state=idle] #message{margin-bottom:0}
 }
+
+/* QR guide. Its square is relative to the actual feed, including letterboxing. */
+#imageQR{min-height:44px;gap:6px;padding:0 8px;font-size:.88rem;font-weight:700;color:var(--accent)}
+#imageQR svg{width:19px;height:19px}
+#shutter span{display:grid;place-items:center}
+#shutter span svg{display:none}
+.reading #shutter:not(.stop) span{background:var(--accent)}
+.reading #shutter:not(.stop) span svg{display:block;width:62%;height:62%;color:#101010}
+.reading #shutter.paused span{opacity:.74}
+.reading .marks{display:none}
+.reading #frame{container-type:size}
+#qrGuide{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:71%;width:min(71cqw,71cqh);aspect-ratio:1;border-radius:20px;box-shadow:0 0 0 150vmax #01030a55;pointer-events:none}
+#qrGuide i{position:absolute;display:block;height:16%;width:16%;border:0 solid var(--accent);filter:drop-shadow(0 1px 3px #0004)}
+#qrGuide i:first-child{left:0;top:0;border-width:4px 0 0 4px;border-radius:20px 0 0 0}
+#qrGuide i:nth-child(2){right:0;top:0;border-width:4px 4px 0 0;border-radius:0 20px 0 0}
+#qrGuide i:nth-child(3){left:0;bottom:0;border-width:0 0 4px 4px;border-radius:0 0 0 20px}
+#qrGuide i:last-child{right:0;bottom:0;border-width:0 4px 4px 0;border-radius:0 0 20px 0}
+#qrHint{position:absolute;bottom:clamp(75px,15cqh,98px);max-width:95%;border-radius:25px;padding:8px 15px;background:#0b0c11ce;font-size:.86rem;font-weight:700;text-align:center;pointer-events:none}
+@media(max-width:365px){
+ #imageQR{font-size:.8rem;padding-inline:4px}
+ .modes{gap:13px}
+}
+@media(orientation:landscape) and (max-height:520px){
+ .modes{gap:0}
+ .modes button{height:26px}
+ footer{gap:4px}
+ .controls{gap:8px}
+ .reading #qrHint{bottom:12px}
+ .reading .overlay{align-items:center;justify-content:flex-end}
+ .reading .zooms{flex-direction:column;align-items:center}
+ .reading #powerBtn{top:10px;left:10px}
+}
+@media(orientation:landscape) and (max-height:330px){
+ .controls .icon{width:36px;height:36px}
+ .modes button{height:22px}
+ .controls{gap:5px}
+}

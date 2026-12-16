@@ -20,17 +20,31 @@ const body=load('index.html').replace('./aperture.svg',data('aperture.svg','imag
   const p=await browser.newPage({viewport:{width:384,height:780},isMobile:true,hasTouch:true});
   const failures=[];p.on('pageerror',err=>{failures.push(err.message);console.error(err);});
   await p.route('**/*',route=>route.fulfill({contentType:'text/html',body}));
+  await p.exposeFunction('decodeQR',encoded=>{
+    const run=require('node:child_process').spawnSync('java',['-cp',process.env.QR_TEST_CP,'app.luma.pocket.QrTest','stdin'],{
+      input:Buffer.from(encoded,'base64'),encoding:'utf8'
+    });
+    assert.equal(run.status,0,run.stderr);return run.stdout;
+  });
   await p.addInitScript(()=>{
    const devices=[['normal','camera 0, facing back'],['working','camera 2, facing back'],['selfie','camera 1, facing front'],['extra','USB Camera'],['other','']].map(([deviceId,label])=>({deviceId,label,kind:'videoinput'}));
    window.trials=[];window.fail=['selfie','normal'];window.calls=[];window.denied=false;
+   window.resultsQR=[];window.samples=[];window.hold=false;window.picked=false;
    window.LumaPhone={
+     async scanFrame(token,base64){
+       samples.push(token);
+       if(window.hold)return;
+       const result=await window.decodeQR(base64);
+       if(window.qrFrameRead(token,!!result))resultsQR.push(result);
+     },
+     pickQrImage(){window.picked=true;},
      requestCamera(){setTimeout(()=>window.phoneResult(!window.denied),20);},
      listCameras(n){setTimeout(()=>window.androidInputs(n,[
        {label:'Back 2',id:'c1:2',side:'environment',hint:'Android camera · 1.8 mm'},
        {label:'Back 0',id:'c1:0',side:'environment',hint:'Camera group · 2 lenses'},
        {label:'Back 3 via 0',id:'c1:0#3',side:'environment',hint:'Individual lens · 6.2 mm'},
        {label:'Front 1',id:'c1:1',side:'user',hint:'Android camera · 3.2 mm'}]),20);},
-     openPhoto(k,v){window.calls.push([k,v]);}
+     openPhoto(k,v,scan){window.lastNativeScan=scan;window.calls.push([k,v]);}
    };
    window.LumaGallery={
       begin(m,n){this.mime=m;this.size=n;this.bytes=0;return true;},
@@ -48,6 +62,7 @@ const body=load('index.html').replace('./aperture.svg',data('aperture.svg','imag
      const stream=c.captureStream(25),t=stream.getVideoTracks()[0];
      const draw=()=>{ctx.fillStyle='#455067';ctx.fillRect(0,0,c.width,c.height);
        ctx.fillStyle='#ffffff';ctx.font='bold 33px sans-serif';ctx.fillText(id+' · '+Date.now(),80,200);
+       if(window.code?.complete){ctx.drawImage(window.code,204,124,232,232);}
        if(t.readyState==='live')requestAnimationFrame(draw);};draw();
      Object.defineProperty(t,'label',{value:devices.find(d=>d.deviceId===id)?.label||''});
      t.getSettings=()=>({deviceId:id,facingMode:id==='selfie'?'user':id==='working'?'environment':''});
@@ -107,6 +122,47 @@ const body=load('index.html').replace('./aperture.svg',data('aperture.svg','imag
   await shot('scanFailed');await tap('#enable');await p.waitForSelector('#nativePath[aria-pressed="true"]');
   await p.waitForSelector('[data-input="2"]');await tap('#scan');assert.equal(await p.evaluate(()=>calls.at(-1)[0]),'@rear');
   await tap('#source');await tap('#includeAll');await tap('#scan');await active('selfie');
+  await p.evaluate(()=>localStorage.clear());await p.reload();
+  await p.setViewportSize({width:384,height:780});
+  const qrMode='[data-mode="qr"]';
+  await tap(qrMode);await active('working');
+  await p.waitForFunction(()=>window.samples.length>0);
+  assert.deepEqual(await p.evaluate(()=>trials),['working']);
+  await tap('#shutter');const n=await p.evaluate(()=>samples.length);
+  await p.waitForTimeout(450);assert.equal(await p.evaluate(()=>samples.length),n);
+  assert.equal(await p.evaluate(()=>qrFrameRead(samples.at(-1),true)),false);
+  const sample='data:image/png;base64,'+fs.readFileSync(path.join(__dirname,'fixtures','plain.png'),'base64');
+  await p.evaluate(async src=>{
+    window.code=new Image();code.src=src;await code.decode();
+  },sample);
+  await p.waitForTimeout(150);
+  await tap('#shutter');
+  await p.waitForFunction(()=>window.resultsQR.length>0,null,{timeout:12000});
+  assert.equal(await p.evaluate(()=>resultsQR[0]),'Luma QR test 2048');
+  assert.ok(await p.locator('#qrHint').textContent().then(t=>t.includes('again')));
+  await shot('qrSuccess');
+  await p.evaluate(()=>{window.hold=true;window.qrResume();});
+  await p.waitForTimeout(410);await shot('qrLive');
+  for(const [width,height] of [[320,568],[780,360],[412,882]]){
+    await p.setViewportSize({width,height});await p.waitForTimeout(180);await shot('qr'+width);
+    assert.ok(await p.evaluate(()=>document.body.scrollWidth<=window.innerWidth));
+  }
+  await p.setViewportSize({width:384,height:780});
+  await tap('[data-mode="photo"]');
+  assert.equal(await p.evaluate(()=>qrFrameRead(samples.at(-1),true)),false);
+  assert.ok(!await p.locator('#qrGuide').isVisible());
+  await tap(qrMode);await tap('#imageQR');
+  assert.equal(await p.evaluate(()=>window.picked),true);
+  assert.equal(await p.locator('main').getAttribute('data-state'),'idle');
+  await p.evaluate(()=>window.androidPreference('c1:2','Back 2'));
+  await tap(qrMode);assert.equal(await p.evaluate(()=>window.lastNativeScan),true);
+  await p.evaluate(()=>window.androidPreference('',''));
+  await tap('[data-mode="photo"]');await tap('#enable');await active('working');
+  await tap(qrMode);assert.deepEqual(await p.evaluate(()=>trials),['working','working']);
+  await tap('#source');const last=await p.evaluate(()=>samples.length);
+  await p.waitForTimeout(450);assert.equal(await p.evaluate(()=>samples.length),last);
+  await tap('#closeBtn');await tap('#powerBtn');await shot('qrIdle');
+  console.log('PASS: the camera canvas sent a JPEG to the real JVM decoder, found the test text, paused, resumed, ignored stale frames and supported image selection.');
   assert.deepEqual(failures,[]);console.log('PASS: simulated picker, scan, failed switch recovery, gallery photo + video, native routing, saved choices, permissions and layouts.');
  }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

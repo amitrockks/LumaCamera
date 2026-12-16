@@ -3,6 +3,7 @@ package app.luma.pocket;
 import android.Manifest;
 import android.app.*;
 import android.content.Intent;
+import android.content.ActivityNotFoundException;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.hardware.camera2.CameraManager;
@@ -19,12 +20,16 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final int VIDEO = 31, AUDIO = 32, DIRECT = 33;
+    private static final int VIDEO = 31, AUDIO = 32, DIRECT = 33, PICK_QR = 34;
     // Used as a secure WebView origin for our in-memory document. Never fetched.
     private static final String ORIGIN = "https://appassets.androidplatform.net/";
     private WebView web;
     private final ExecutorService inventory=Executors.newSingleThreadExecutor();
     private Gallery gallery;
+    private final QrReader qr=new QrReader();
+    private Dialog qrReview;
+    private boolean scanOnEntry;
+    private Uri pendingImage;
     private PermissionRequest audioRequest;
     private boolean askingCamera;
     private boolean foreground;
@@ -155,10 +160,34 @@ public final class MainActivity extends Activity {
                 });
             });
         }
-        @JavascriptInterface public void openPhoto(String requested, String remembered) {
+        @JavascriptInterface public void scanFrame(int token,String jpeg) {
+            runOnUiThread(()->{
+                if(!foreground||web==null||!allowed(Manifest.permission.CAMERA))return;
+                qr.jpeg(jpeg,code->{
+                    if(!foreground||web==null)return;
+                    // Only send a token and success flag into the page. Scanned text is never code.
+                    web.evaluateJavascript("window.qrFrameRead("+token+","+(code!=null)+")",accepted->{
+                        if(code==null||!"true".equals(accepted)||web==null||!foreground||
+                           isFinishing()||isDestroyed()||(qrReview!=null&&qrReview.isShowing()))return;
+                        displayResult(code,true);
+                    });
+                });
+            });
+        }
+        @JavascriptInterface public void pickQrImage(){
+            runOnUiThread(()->{
+                if(!foreground||web==null)return;
+                Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                picker.setType("image/*");
+                picker.addCategory(Intent.CATEGORY_OPENABLE);
+                try{startActivityForResult(picker,PICK_QR);}
+                catch(ActivityNotFoundException e){Toast.makeText(MainActivity.this,"No image picker available.",Toast.LENGTH_LONG).show();}
+            });
+        }
+        @JavascriptInterface public void openPhoto(String requested, String remembered,boolean scan) {
             runOnUiThread(()->{
                 if(foreground && requested!=null){
-                    route=requested; pinned=remembered==null?"":remembered; direct();
+                    scanOnEntry=scan; route=requested; pinned=remembered==null?"":remembered; direct();
                 }
             });
         }
@@ -166,15 +195,33 @@ public final class MainActivity extends Activity {
     private void direct(){
         if(allowed(Manifest.permission.CAMERA)){
             Intent intent=new Intent(this,DirectCamera.class);
-            intent.putExtra("route",route).putExtra("pinned",pinned);
+            intent.putExtra("scan",scanOnEntry).putExtra("route",route).putExtra("pinned",pinned);
             startActivityForResult(intent,DIRECT);
         }else requestPermissions(new String[]{Manifest.permission.CAMERA},DIRECT);
     }
     @Override protected void onActivityResult(int code,int result,Intent data) {
         super.onActivityResult(code,result,data);
+        if(code==PICK_QR && result==RESULT_OK && data!=null)pendingImage=data.getData();
         if(code==DIRECT && result==RESULT_OK && data!=null && web!=null) {
             web.evaluateJavascript("window.androidPreference("+JSONObject.quote(data.getStringExtra("id"))+
                 ","+JSONObject.quote(data.getStringExtra("label"))+")",null);
+        }
+    }
+    private void displayResult(QrCode code,boolean live){
+        qrReview=QrReview.show(this,code,live?()->{
+            if(web!=null && foreground)web.evaluateJavascript("window.qrResume()",null);
+        }:null);
+        qrReview.setOnDismissListener(d->{if(qrReview==d)qrReview=null;});
+    }
+    @Override protected void onPostResume(){
+        super.onPostResume();
+        if(pendingImage!=null){
+            Uri selected=pendingImage;pendingImage=null;
+            qr.image(getContentResolver(),selected,code->{
+                if(!foreground||web==null||isFinishing()||isDestroyed())return;
+                if(code!=null)displayResult(code,false);
+                else Toast.makeText(this,"No readable QR code found. Choose a clearer image.",Toast.LENGTH_LONG).show();
+            });
         }
     }
     private void answerCamera(){
@@ -198,6 +245,8 @@ public final class MainActivity extends Activity {
     @Override protected void onStart(){super.onStart();foreground=true;if(web!=null)web.onResume();}
     @Override protected void onStop(){
         foreground=false;
+        qr.cancel();
+        if(qrReview!=null)qrReview.dismiss();
         if(web!=null) {
             web.evaluateJavascript("if(typeof turnOff==='function') turnOff()",null);
             web.onPause();
@@ -220,6 +269,7 @@ public final class MainActivity extends Activity {
             web.removeJavascriptInterface("LumaPhone");
             web.destroy(); web=null;
         }
+        qr.close();
         inventory.shutdownNow();
         if(gallery!=null)gallery.abort();
         super.onDestroy();

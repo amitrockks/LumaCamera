@@ -1,0 +1,7 @@
+ZXing Core 3.5.4
+Copyright ZXing authors
+https://github.com/zxing/zxing/releases/tag/zxing-3.5.4
+
+Licensed under the Apache License, Version 2.0. See ZXing-LICENSE.txt.
+Luma includes the unmodified core-3.5.4.jar from Maven Central in the source archive and compiles it into the APK.
+SHA-256 71de5d89341b5fcf5dd89da7f44e84d825d0e084cdf3ec77c9abe26b0f0ceb13

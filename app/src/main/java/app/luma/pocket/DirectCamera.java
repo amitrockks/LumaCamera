@@ -29,7 +29,12 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
     private TextureView texture;
     private View curtain;
     private FrameLayout stage;
-    private Button selector, snap, pin;
+    private Button selector, snap, pin, scanQr;
+    private View qrGuide;
+    private Dialog qrReview;
+    private boolean scanning;
+    private final QrReader qrReader=new QrReader();
+    private final Runnable sample=this::sampleQr;
     private TextView status;
     private final ExecutorService reader=Executors.newSingleThreadExecutor();
     private final Deque<CameraPlan> remaining=new ArrayDeque<>();
@@ -52,6 +57,7 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
     @Override protected void onCreate(Bundle b){
         super.onCreate(b);
         manager=getSystemService(CameraManager.class);
+        scanning=getIntent().getBooleanExtra("scan",false);
         pinned=getIntent().getStringExtra("pinned");
         request=getIntent().getStringExtra("route");
         if(request==null)request=CameraPlan.REAR_SCAN;
@@ -83,20 +89,39 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
         texture=new TextureView(this);texture.setSurfaceTextureListener(this);
         stage.addView(texture,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
         curtain=new View(this);curtain.setBackgroundColor(Color.BLACK);stage.addView(curtain,-1,-1);
+        qrGuide=new View(this);
+        GradientDrawable guide=new GradientDrawable();
+        guide.setStroke(px(3),0xffffda47);guide.setCornerRadius(px(18));guide.setColor(Color.TRANSPARENT);
+        qrGuide.setBackground(guide);qrGuide.setVisibility(View.GONE);
+        stage.addView(qrGuide,new FrameLayout.LayoutParams(1,1,Gravity.CENTER));
         status=new TextView(this);status.setTextSize(15);status.setTextColor(0xffdcdee3);
         status.setGravity(Gravity.CENTER);status.setPadding(px(12),0,px(12),0);
         shell.addView(status,-1,px(68));
         snap=button("Save photo",0xff090a0c,0xffffda47);snap.setEnabled(false);snap.setAlpha(.45f);
         snap.setOnClickListener(v->savePhoto());
-        LinearLayout.LayoutParams bottom=new LinearLayout.LayoutParams(px(180),px(54));bottom.bottomMargin=px(22);
-        shell.addView(snap,bottom);
+        LinearLayout actions=new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams bottom=new LinearLayout.LayoutParams(-1,px(54));bottom.bottomMargin=px(22);
+        shell.addView(actions,bottom);
+        actions.addView(snap,px(137),px(52));
+        scanQr=button("Scan QR",Color.WHITE,0xff222327);
+        scanQr.setOnClickListener(v->{
+            if(!ready||saving)return;
+            if(scanning)stopQr();else {scanning=true;startQr();}
+        });
+        LinearLayout.LayoutParams scanStyle=new LinearLayout.LayoutParams(px(123),px(52));
+        scanStyle.leftMargin=px(10);actions.addView(scanQr,scanStyle);
+        updatePin();
         status.setText("Reading Android camera list…");
     }
     private void updatePin(){
         pin.setText(wanted!=null && wanted.key().equals(pinned)?"Forget":"Remember");
         pin.setTextColor(wanted!=null && wanted.key().equals(pinned)?0xffffda47:Color.WHITE);
         pin.setEnabled(ready);pin.setAlpha(ready?1f:.45f);
-        snap.setEnabled(ready&&!saving);snap.setAlpha(ready&&!saving?1f:.45f);
+        snap.setEnabled(ready&&!saving&&!scanning);snap.setAlpha(snap.isEnabled()?1f:.45f);
+        scanQr.setEnabled(ready&&!saving);scanQr.setAlpha(scanQr.isEnabled()?1f:.45f);
+        scanQr.setText(scanning?"Stop scan":"Scan QR");
+        scanQr.setTextColor(scanning?0xffffda47:Color.WHITE);
     }
     private void readList(boolean showChooser){
         final int stamp=++inventory;
@@ -115,6 +140,7 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
     }
     private void choose(){
         if(choosing || saving)return;
+        if(scanning)stopQr();
         choosing=true;
         if(!ready){closeCamera();remaining.clear();restore=null;wanted=null;}
         readList(true);
@@ -155,6 +181,7 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
         ui.postDelayed(()->{if(token==generation)open();},320);
     }
     private void closeCamera(){
+        ui.removeCallbacks(sample);qrReader.cancel();qrGuide.setVisibility(View.GONE);
         generation++; opening=false;ready=false;
         if(timeout!=null){ui.removeCallbacks(timeout);timeout=null;}
         curtain.setVisibility(View.VISIBLE);updatePin();
@@ -250,6 +277,44 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
             });
         } catch(Exception e){fail(token);}
     }
+    private void startQr(){
+        if(!ready || !resumed || !scanning)return;
+        updatePin();
+        int width=Math.round(.72f*Math.min(texture.getWidth(),texture.getHeight()));
+        qrGuide.setLayoutParams(new FrameLayout.LayoutParams(width,width,Gravity.CENTER));
+        qrGuide.setVisibility(View.VISIBLE);
+        status.setText("Center a QR code inside the yellow frame");
+        ui.removeCallbacks(sample);ui.postDelayed(sample,160);
+    }
+    private void stopQr(){
+        scanning=false;qrReader.cancel();ui.removeCallbacks(sample);
+        qrGuide.setVisibility(View.GONE);updatePin();
+        if(ready)status.setText(wanted.title()+"  ·  Saves the preview frame");
+    }
+    private void sampleQr(){
+        if(!scanning||!resumed||!ready||choosing||!texture.isAvailable())return;
+        int w=texture.getWidth(),h=texture.getHeight();
+        if(w<=0||h<=0){ui.postDelayed(sample,350);return;}
+        float ratio=Math.min(1f,960f/Math.max(w,h));
+        Bitmap full=null,region;
+        try{
+            full=texture.getBitmap(Math.round(w*ratio),Math.round(h*ratio));
+            if(full==null){ui.postDelayed(sample,350);return;}
+            int side=Math.max(1,(int)(Math.min(full.getWidth(),full.getHeight())*.92f));
+            region=Bitmap.createBitmap(full,(full.getWidth()-side)/2,(full.getHeight()-side)/2,side,side);
+            if(region!=full)full.recycle();
+        } catch(RuntimeException error){
+            if(full!=null)full.recycle();
+            stopQr();status.setText("Couldn’t read the preview. Try a different camera.");return;
+        }
+        qrReader.bitmap(region,code->{
+            if(!scanning||!resumed||!ready||choosing||isFinishing())return;
+            if(code==null){ui.postDelayed(sample,280);return;}
+            stopQr();
+            qrReview=QrReview.show(this,code,()->{scanning=true;startQr();});
+            qrReview.setOnDismissListener(d->{if(qrReview==d)qrReview=null;});
+        });
+    }
     private void savePhoto(){
         if(!ready || saving)return;
         final Bitmap bitmap;
@@ -285,6 +350,7 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
         closeCamera();super.onPause();
     }
     @Override protected void onDestroy(){
+        if(qrReview!=null)qrReview.dismiss();qrReader.close();
         reader.shutdownNow();saver.shutdown();ui.removeCallbacksAndMessages(null);super.onDestroy();
     }
     @Override public void onSurfaceTextureAvailable(SurfaceTexture st,int w,int h){ui.postDelayed(this::open,300);}
@@ -296,6 +362,7 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
             remaining.clear();restore=null;searching=false;
             results.put(wanted.key(),"Preview");
             status.setText(wanted.title()+"  ·  Saves the preview frame");
+            if(scanning)startQr();
             updatePin();
         }
     }
