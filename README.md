@@ -9,11 +9,12 @@
 </p>
 
 <p align="center">
-  <strong>v1.2 beta</strong> · Android 10+ · Works offline
+  <strong>v1.3 beta</strong> · Android 10+ · Works offline
 </p>
 
 <p align="center">
   <a href="#take-your-first-photo">Quick start</a> ·
+  <a href="#use-luma-with-other-apps">App integration</a> ·
   <a href="#scan-a-qr-code">QR scanning</a> ·
   <a href="#troubleshooting">Troubleshooting</a> ·
   <a href="#build-from-source">Build</a> ·
@@ -37,6 +38,31 @@ Install the [Android build](#build-from-source) and open **Luma Beta**. Close ot
 
 > [!IMPORTANT]
 > In **Photo & video**, captures stay in memory until you tap **Save to gallery**. Save anything you want to keep before leaving the app. Saved files go to `DCIM/Luma`.
+
+## Use Luma with other apps
+
+**Start in Luma.** In Photo & video, take a photo or record a clip. Open the thumbnail and tap **Save & share**. Pick a destination in the Android share sheet. The file stays in DCIM/Luma even if you cancel sharing. Tap **Share** to send a saved item again without creating a duplicate. In Android photo, share the saved file from your phone’s gallery.
+
+**Start in a compatible app.** When an app asks Luma for a picture, enable a camera or choose a different one. Take a picture, check the image and the requesting package, then confirm or tap **Retake**. The X on the viewfinder cancels the request. Both camera modes support this flow.
+
+| Request | What confirmation does |
+| --- | --- |
+| IMAGE_CAPTURE with a writable content URI | **Use photo** writes a JPEG to the app’s destination. Luma adds no gallery copy. |
+| IMAGE_CAPTURE without an output | **Send thumbnail** returns a small bitmap, up to 256 pixels on its longest edge. |
+| GET_CONTENT for a compatible image type | **Save & return** saves a JPEG to DCIM/Luma and returns its URI with read access. |
+
+[Android 11 and later](https://developer.android.com/about/versions/11/behavior-changes-11#media-capture) restrict generic camera requests for modern callers. A caller can explicitly target Luma. Some image pickers may also offer Luma for GET_CONTENT. An app with its own live camera, a system photo picker or an identity check decides what it accepts. Luma cannot inject a feed into it.
+
+### Try a request on your phone
+
+Install the beta, then install the optional **Luma Request Test** app built with `bash test/requester/build.sh`. The helper has a separate package and test key. It requests no camera, storage or network permissions.
+
+1. Tap **Request photo** in the helper. In Luma, enable a camera and take a picture. Confirm only if the package is `app.luma.requesttest`. Check that the photo appears in the helper. It deletes its temporary JPEG after loading.
+2. Repeat with **Retake** and try cancelling via X. A cancelled request should return no image.
+3. Try **Request thumbnail** and **Request gallery copy**. Only the gallery test should add a photo to DCIM/Luma. Repeat using Android photo mode.
+4. Uninstall the helper after testing. It is separate from the main app.
+
+For Java callers, use the [example activity](test/requester/TestActivity.java) with an Activity Result launcher or startActivityForResult. For a full image, supply a writable `content://` URI, ClipData and a write grant. Without an output the result is a thumbnail. Luma rejects file paths and ungranted destinations. WebView requests accept JPEG transfers up to 32 MiB. Android photo uses the preview resolution.
 
 ## Scan a QR code
 
@@ -80,7 +106,7 @@ The app loads its interface from bundled files. [Gallery.java](app/src/main/java
 
 ## Build from source
 
-The app installs as **Luma Beta** (`app.luma.pocket.beta`). It can coexist with the original Luma Camera app. A build signed with the same key as v1.1 beta updates that installation in place.
+The app installs as **Luma Beta** (`app.luma.pocket.beta`). It can coexist with the original Luma Camera app. A build signed with the same key as v1.2 beta updates that installation in place.
 
 ### Android Studio
 
@@ -95,7 +121,7 @@ export ANDROID_SDK_ROOT="$HOME/Library/Android/sdk"
 bash build.sh
 ```
 
-The script signs the APK, verifies alignment and signature, and writes `build/Luma-Camera-1.2-beta.apk`. On first use, it creates a signing key at `~/.android/luma-local.p12`. Keep the key private and backed up. Updating an existing installation requires the same signing key.
+The script signs the APK, verifies alignment and signature, and writes `build/Luma-Camera-1.3-beta.apk`. On first use, it creates a signing key at `~/.android/luma-local.p12`. Keep the key private and backed up. Updating an existing installation requires the same signing key.
 
 ## Testing
 

@@ -30,7 +30,10 @@ const body=load('index.html').replace('./aperture.svg',data('aperture.svg','imag
    const devices=[['normal','camera 0, facing back'],['working','camera 2, facing back'],['selfie','camera 1, facing front'],['extra','USB Camera'],['other','']].map(([deviceId,label])=>({deviceId,label,kind:'videoinput'}));
    window.trials=[];window.fail=['selfie','normal'];window.calls=[];window.denied=false;
    window.resultsQR=[];window.samples=[];window.hold=false;window.picked=false;
+   window.shared=[];
    window.LumaPhone={
+     share(key){window.shared.push(key);},
+     cancelCapture(){window.cancelled=true;},
      async scanFrame(token,base64){
        samples.push(token);
        if(window.hold)return;
@@ -47,10 +50,18 @@ const body=load('index.html').replace('./aperture.svg',data('aperture.svg','imag
      openPhoto(k,v,scan){window.lastNativeScan=scan;window.calls.push([k,v]);}
    };
    window.LumaGallery={
+      savedKey(){return 'key-'+this.size;},forgetKey(){},
       begin(m,n){this.mime=m;this.size=n;this.bytes=0;return true;},
       append(s){this.bytes+=atob(s).length;return true;},
       finish(){return this.bytes===this.size&&this.bytes>100;},abort(){}
    };
+   if(location.search==='?request'){
+     window.LumaCapture={...LumaGallery,finish(){
+        if(this.bytes!==this.size||this.mime!=='image/jpeg')return false;
+        window.reviewed=this.size;return true;
+     }};
+     delete window.LumaGallery;
+   }
    const media=navigator.mediaDevices;
    media.enumerateDevices=async()=>devices;
    media.getUserMedia=async({video})=>{
@@ -84,6 +95,14 @@ const body=load('index.html').replace('./aperture.svg',data('aperture.svg','imag
   await tap('#shutter');await tap('#save');
   await p.waitForFunction(()=>document.querySelector('#save span').textContent==='Saved',null,{timeout:7000});
   assert.equal(await p.evaluate(()=>LumaGallery.mime),'image/jpeg');
+  await tap('#share');
+  assert.ok(await p.evaluate(()=>shared[0]===LumaGallery.savedKey()));
+  await tap('#closeBtn');await tap('#shutter');await p.waitForSelector('#share');await p.waitForTimeout(300);await shot('share');
+  await p.evaluate(()=>{const f=LumaGallery.begin;LumaGallery.begin=()=>false;window.restoreBegin=()=>LumaGallery.begin=f;});
+  await tap('#share');assert.equal(await p.evaluate(()=>shared.length),1);
+  await p.evaluate(()=>restoreBegin());await tap('#share');
+  await p.waitForFunction(()=>shared.length===2);
+  assert.ok(await p.evaluate(()=>shared[1]===LumaGallery.savedKey()));
   await tap('#closeBtn');await tap('#switchBtn');await shot('savedMenu');
   assert.match(await p.locator('[data-input="1"]').textContent(),/Photo saved/);
   await tap('#nativePath');await p.waitForSelector('[data-input="3"]');await shot('android');
@@ -163,6 +182,15 @@ const body=load('index.html').replace('./aperture.svg',data('aperture.svg','imag
   await p.waitForTimeout(450);assert.equal(await p.evaluate(()=>samples.length),last);
   await tap('#closeBtn');await tap('#powerBtn');await shot('qrIdle');
   console.log('PASS: the camera canvas sent a JPEG to the real JVM decoder, found the test text, paused, resumed, ignored stale frames and supported image selection.');
+  await p.evaluate(()=>localStorage.clear());
+  await p.goto('https://appassets.androidplatform.net/?request');
+  assert.equal(await p.locator('[data-mode]:visible').count(),1);
+  await shot('request');await tap('#enable');await active('working');
+  assert.equal(await p.evaluate(()=>window.reviewed),undefined);
+  await tap('#shutter');await p.waitForFunction(()=>window.reviewed>100);
+  assert.equal(await p.locator('#save').count(),0);
+  await tap('#gallery');assert.ok(await p.evaluate(()=>window.cancelled));
+  console.log('PASS: share saved, save and share, failed save, request-only JPEG review, cancel.');
   assert.deepEqual(failures,[]);console.log('PASS: simulated picker, scan, failed switch recovery, gallery photo + video, native routing, saved choices, permissions and layouts.');
  }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

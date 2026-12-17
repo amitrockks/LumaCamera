@@ -22,6 +22,7 @@ import java.util.concurrent.*;
 public final class DirectCamera extends Activity implements TextureView.SurfaceTextureListener {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService saver=Executors.newSingleThreadExecutor();
+    private PhotoRequest photoRequest;
     private CameraManager manager;
     private CameraDevice camera;
     private CameraCaptureSession session;
@@ -56,6 +57,7 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
     }
     @Override protected void onCreate(Bundle b){
         super.onCreate(b);
+        photoRequest=PhotoRequest.internal(getIntent());
         manager=getSystemService(CameraManager.class);
         scanning=getIntent().getBooleanExtra("scan",false);
         pinned=getIntent().getStringExtra("pinned");
@@ -111,6 +113,9 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
         });
         LinearLayout.LayoutParams scanStyle=new LinearLayout.LayoutParams(px(123),px(52));
         scanStyle.leftMargin=px(10);actions.addView(scanQr,scanStyle);
+        if(photoRequest!=null){
+            pin.setVisibility(View.GONE);scanQr.setVisibility(View.GONE);snap.setText("Take photo");
+        }
         updatePin();
         status.setText("Reading Android camera list…");
     }
@@ -321,18 +326,29 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
         try{bitmap=texture.getBitmap();}
         catch(RuntimeException e){status.setText("Preview unavailable. Please try again.");return;}
         if(bitmap==null)return;
-        saving=true;updatePin();status.setText("Saving photo…");
+        saving=true;updatePin();status.setText(photoRequest==null?"Saving photo…":"Preparing preview…");
         saver.execute(()->{
             boolean ok=false;
             Gallery output=new Gallery(getContentResolver());
+            byte[] review=null;
             try{
                 ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-                if(bitmap.compress(Bitmap.CompressFormat.JPEG,96,bytes))
-                    ok=output.begin("image/jpeg",bytes.size())&&output.write(bytes.toByteArray())&&output.finish();
+                if(bitmap.compress(Bitmap.CompressFormat.JPEG,96,bytes)){
+                    if(photoRequest!=null)review=bytes.toByteArray();
+                    else ok=output.begin("image/jpeg",bytes.size())&&output.write(bytes.toByteArray())&&output.finish();
+                }
             }finally{bitmap.recycle();output.abort();}
+            final byte[] jpeg=review;
             final boolean saved=ok;
             ui.post(()->{
                 saving=false;
+                if(photoRequest!=null){
+                    if(resumed&&!isDestroyed()){
+                        updatePin();status.setText(jpeg==null?"Couldn’t take photo. Try again.":wanted.title());
+                        if(jpeg!=null)photoRequest.review(this,saver,jpeg);
+                    }
+                    return;
+                }
                 if(!isDestroyed()){if(ready && saved)results.put(wanted.key(),"Photo saved");updatePin();status.setText(saved?"Photo saved in DCIM/Luma":"Couldn’t save. Check available storage.");}
             });
         });
@@ -351,6 +367,7 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
     }
     @Override protected void onDestroy(){
         if(qrReview!=null)qrReview.dismiss();qrReader.close();
+        if(photoRequest!=null)photoRequest.close();
         reader.shutdownNow();saver.shutdown();ui.removeCallbacksAndMessages(null);super.onDestroy();
     }
     @Override public void onSurfaceTextureAvailable(SurfaceTexture st,int w,int h){ui.postDelayed(this::open,300);}

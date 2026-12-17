@@ -215,7 +215,7 @@ const CameraKit = (() => {
     crop(canvas.getContext('2d'),el,zoom);
     return canvas.toDataURL('image/jpeg',.8);
   }
-  async function photo(video,track,zoom,previewOnly) {
+  async function photo(video,track,zoom,previewOnly,jpegOnly=false) {
     // Preserve a usable frame even if the camera stalls in takePhoto().
     const canvas=canvasFor(video);
     crop(canvas.getContext('2d'),video,zoom);
@@ -232,7 +232,7 @@ const CameraKit = (() => {
       }
       const blob=await deadline(camera.takePhoto(opts),3400,'PhotoTimeout');
       if(!blob?.size) throw error('EmptyImage');
-      if(zoom===1 && ['image/jpeg','image/png','image/webp'].includes(blob.type)) return {blob,usedPreview:false};
+      if(zoom===1 && (!jpegOnly || blob.type==='image/jpeg') && ['image/jpeg','image/png','image/webp'].includes(blob.type)) return {blob,usedPreview:false};
       const bitmap=await createImageBitmap(blob);
       try {
         const full=canvasFor(bitmap);

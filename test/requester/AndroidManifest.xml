@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.luma.requesttest">
+    <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="Luma Request Test" android:allowBackup="false">
+        <provider android:name=".Output" android:authorities="app.luma.requesttest.photo" android:exported="false" android:grantUriPermissions="true"/>
+        <activity android:name=".TestActivity" android:exported="true" android:configChanges="orientation|screenSize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

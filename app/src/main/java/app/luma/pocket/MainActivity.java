@@ -26,6 +26,7 @@ public final class MainActivity extends Activity {
     private WebView web;
     private final ExecutorService inventory=Executors.newSingleThreadExecutor();
     private Gallery gallery;
+    private PhotoRequest request;
     private final QrReader qr=new QrReader();
     private Dialog qrReview;
     private boolean scanOnEntry;
@@ -49,6 +50,15 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        String action=getIntent().getAction();
+        if(Intent.ACTION_GET_CONTENT.equals(action)||android.provider.MediaStore.ACTION_IMAGE_CAPTURE.equals(action)){
+            setResult(RESULT_CANCELED);
+            try{request=PhotoRequest.read(this);}
+            catch(RuntimeException invalid){
+                Toast.makeText(this,"Can’t accept this photo request. Open Luma and use Share.",Toast.LENGTH_LONG).show();
+                finish();return;
+            }
+        }
         FrameLayout frame = new FrameLayout(this);
         frame.setBackgroundColor(0xff090a0c);
         fitWindow(this,frame);
@@ -94,7 +104,10 @@ public final class MainActivity extends Activity {
                     if (audioRequest==request) audioRequest=null;
                 }
             });
-            web.addJavascriptInterface(gallery,"LumaGallery");
+            if(request==null)web.addJavascriptInterface(gallery,"LumaGallery");
+            else web.addJavascriptInterface(new CaptureBridge(bytes->runOnUiThread(()->{
+                if(foreground && web!=null)request.review(this,inventory,bytes);
+            })),"LumaCapture");
             web.addJavascriptInterface(new Phone(),"LumaPhone");
             web.loadDataWithBaseURL(ORIGIN,localPage(),"text/html",null,ORIGIN);
         } catch(Exception failure) {
@@ -136,6 +149,26 @@ public final class MainActivity extends Activity {
 
     private boolean allowed(String p){return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
     public final class Phone {
+        @JavascriptInterface public void cancelCapture(){
+            runOnUiThread(()->{if(request!=null&&!request.writing())finish();});
+        }
+        @JavascriptInterface public void share(String key){
+            runOnUiThread(()->{
+                if(!foreground||request!=null||web==null)return;
+                Uri uri=gallery.resolve(key);
+                if(uri==null)return;
+                try{
+                    String mime=getContentResolver().getType(uri);
+                    if(mime==null)throw new ActivityNotFoundException();
+                    Intent send=new Intent(Intent.ACTION_SEND).setType(mime)
+                        .putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    send.setClipData(android.content.ClipData.newRawUri("Luma capture",uri));
+                    startActivity(Intent.createChooser(send,"Share capture"));
+                }catch(RuntimeException e){
+                    Toast.makeText(MainActivity.this,"Can’t share this capture. Check your gallery.",Toast.LENGTH_LONG).show();
+                }
+            });
+        }
         @JavascriptInterface public void requestCamera() {
             runOnUiThread(()->{
                 if(!foreground||web==null||askingCamera)return;
@@ -196,11 +229,16 @@ public final class MainActivity extends Activity {
         if(allowed(Manifest.permission.CAMERA)){
             Intent intent=new Intent(this,DirectCamera.class);
             intent.putExtra("scan",scanOnEntry).putExtra("route",route).putExtra("pinned",pinned);
+            if(request!=null)request.attach(intent);
             startActivityForResult(intent,DIRECT);
         }else requestPermissions(new String[]{Manifest.permission.CAMERA},DIRECT);
     }
     @Override protected void onActivityResult(int code,int result,Intent data) {
         super.onActivityResult(code,result,data);
+        if(code==DIRECT && request!=null){
+            if(result==RESULT_OK){setResult(RESULT_OK,data);finish();}
+            return;
+        }
         if(code==PICK_QR && result==RESULT_OK && data!=null)pendingImage=data.getData();
         if(code==DIRECT && result==RESULT_OK && data!=null && web!=null) {
             web.evaluateJavascript("window.androidPreference("+JSONObject.quote(data.getStringExtra("id"))+
@@ -254,6 +292,7 @@ public final class MainActivity extends Activity {
         super.onStop();
     }
     @Override public void onBackPressed() {
+        if(request!=null&&request.writing())return;
         if(web==null) {finish();return;}
         web.evaluateJavascript("window.handlePhoneBack ? window.handlePhoneBack() : 'leave'",answer->{
             if ("\"unsaved\"".equals(answer)) {
@@ -266,9 +305,11 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy(){
         if(web!=null) {
             web.removeJavascriptInterface("LumaGallery");
+            web.removeJavascriptInterface("LumaCapture");
             web.removeJavascriptInterface("LumaPhone");
             web.destroy(); web=null;
         }
+        if(request!=null)request.close();
         qr.close();
         inventory.shutdownNow();
         if(gallery!=null)gallery.abort();

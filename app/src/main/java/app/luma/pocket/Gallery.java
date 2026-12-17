@@ -14,7 +14,13 @@ import java.util.*;
 /** One pending MediaStore item. Never exposes reads, file paths or arbitrary destinations. */
 public final class Gallery {
     private final ContentResolver resolver;
-    private Uri item;
+    private Uri item, last;
+    private final Map<String,Uri> saved=new HashMap<>();
+    private String token;
+    synchronized Uri lastSaved(){return last;}
+    synchronized Uri resolve(String key){return saved.get(key);}
+    @JavascriptInterface public synchronized String savedKey(){return token;}
+    @JavascriptInterface public synchronized void forgetKey(String key){saved.remove(key);}
     private OutputStream out;
     private long written, expected;
     private static final long LIMIT = 220L * 1024 * 1024;
@@ -68,6 +74,9 @@ public final class Gallery {
             ContentValues v = new ContentValues();
             v.put(MediaColumns.IS_PENDING,0);
             if (resolver.update(item,v,null,null)!=1) throw new IOException();
+            token=UUID.randomUUID().toString();
+            last=item;
+            saved.put(token,item);
             item=null;
             return true;
         } catch(Exception e){abort();return false;}

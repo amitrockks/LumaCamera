@@ -80,16 +80,17 @@ test('stalled input is released',async()=>{
 test('session save sends a non-aligned binary clip over the bridge in ordered, bounded base64 chunks',async()=>{
   const expected=require('node:crypto').randomBytes(1024*1024+109);
   const s={blob:new Blob([expected],{type:'video/mp4'}),video:true,downloaded:false};
-  const parts=[],els={save:{lastElementChild:{}},reminder:{}};
+  const parts=[],els={save:{lastElementChild:{}},share:{lastElementChild:{}},reminder:{}};
   class Reader{
     async readAsDataURL(b){this.result='data:;base64,'+Buffer.from(await b.arrayBuffer()).toString('base64');this.onload();}
   }
   const LumaGallery={
     begin:(type,n)=>type==='video/mp4'&&n===expected.length,
     append:chunk=>{parts.push(Buffer.from(chunk,'base64'));return chunk.length<=300000;},
-    finish:()=>true,abort:()=>assert.fail('abort')
+    finish:()=>true,savedKey:()=>'first',abort:()=>assert.fail('abort')
   };
-  const save=script.slice(script.indexOf("$('save').onclick=async"),script.indexOf("$('discard').onclick="));
+  const save=script.slice(script.indexOf('async function transfer('),script.indexOf('function setThumb('))+
+    script.slice(script.indexOf("const share=$('share');"),script.indexOf("$('discard').onclick="));
   vm.runInNewContext(save,{s,$:key=>els[key],savingNow:false,FileReader:Reader,LumaGallery});
   await els.save.onclick();
   assert.ok(s.downloaded);

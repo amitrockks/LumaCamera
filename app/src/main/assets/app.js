@@ -10,6 +10,13 @@ const label=(el,s)=>{el.title=s;el.setAttribute('aria-label',s);};
 const feed=$('feed'),stage=$('stage'),panel=$('panel'),content=$('content');
 const modes=all('[data-mode]'),factors=all('[data-factor]');
 const kit=CameraKit;
+const requested=!!window.LumaCapture;
+if(requested){
+  modes.forEach(el=>el.hidden=el.dataset.mode!=='photo');
+  $('gallery').innerHTML=icon('x');
+  label($('gallery'),'Cancel request');
+  $('gallery').removeAttribute('aria-haspopup');
+}
 let current='preferred2', devices=[], results=new Map(), track=null, pending, micRequest;
 let state='idle',mode='photo',timer=0,torch=false,zoom=1,digital=1,changingZoom=false;
 let countdown,clock,recorder,starting=false,busy=false,stopping=false,toastTimer;
@@ -206,7 +213,7 @@ function message(status,heading,body,action='',second=''){
 }
 function idle(){
   fault='';offerAndroid=false;
-  message('idle','Camera is off',mode==='qr'?'Scan a code or choose From image.':'Photos and videos stay on your device.','Enable camera','Choose camera');
+  message('idle','Camera is off',requested?'Take a photo and review it before returning it to the requesting app.':mode==='qr'?'Scan a code or choose From image.':'Photos and videos stay on your device.','Enable camera','Choose camera');
 }
 function failed(e){
   fault=e.name;
@@ -575,11 +582,15 @@ async function shoot(){
   if(mode==='video')return beginVideo();
   busy=true;render();
   try {
-    const thumb=kit.thumbnail(feed,digital);
+    const thumb=requested?null:kit.thumbnail(feed,digital);
     const flash=document.querySelector('.flash');
     flash.hidden=false;
     setTimeout(()=>flash.hidden=true,260);
-    const shot=await kit.photo(feed,track,digital,settings.previewOnly);
+    const shot=await kit.photo(feed,track,digital,settings.previewOnly,requested);
+    if(requested){
+      await transfer(shot.blob,'image/jpeg',LumaCapture);
+      return;
+    }
     addShot(shot.blob,thumb,'',shot.usedPreview);
   }catch{toast('Couldn’t take a photo. Try the preview-only option in Settings.');}
   finally{busy=false;render();}
@@ -604,6 +615,23 @@ $('shutter').onclick=()=>{
   },1000);
   render();
 };
+async function transfer(blob,mime,sink,progress=()=>{}){
+  const chunk=192*1024;
+  try{
+    if(!sink.begin(mime,blob.size))throw Error();
+    for(let offset=0;offset<blob.size;offset+=chunk){
+      const packet=await new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onerror=reject;
+        reader.onload=()=>resolve(reader.result.split(',')[1]);
+        reader.readAsDataURL(blob.slice(offset,offset+chunk));
+      });
+      if(!sink.append(packet))throw Error();
+      progress(Math.min(100,Math.ceil((offset+chunk)*100/blob.size)));
+    }
+    if(!sink.finish())throw Error();
+  }catch(error){sink.abort();throw error;}
+}
 function setThumb(){
   $('thumb').style.backgroundImage=shots.length?`url('${shots[0].thumb}')`:'';
   label($('gallery'),shots.length?'Open gallery, '+shots.length+(shots.length===1?' capture':' captures'):'Open gallery');
@@ -632,6 +660,7 @@ function gallery(i=0){
       <button id="discard" class="icon" aria-label="Remove from gallery" title="Remove from gallery">${icon('trash')}</button>
       <button id="save" class="pill primary" ${s.downloaded?'disabled':''}>${icon('download')}<span>${s.downloaded?'Saved':'Save to gallery'}</span></button>
     </div>
+    <button id="share" class="pill subtle wide">${icon('shareIcon')}<span>${s.downloaded?'Share':'Save &amp; share'}</span></button>
     ${s.reason?`<p class="note warning">${txt(s.reason)}</p>`:''}
     <small class="note" id="stats"></small>
     <small id="reminder">${s.downloaded?'Saved in DCIM/Luma.':'Save before leaving the app.'}</small>`, 'viewer');
@@ -648,46 +677,42 @@ function gallery(i=0){
   const selected=content.querySelector('.selected');
   if(selected)selected.parentElement.scrollLeft=selected.offsetLeft-100;
 
-  $('save').onclick=async()=>{
-    if(savingNow || s.downloaded)return;
+  const share=$('share');
+  $('save').onclick=()=>publish(false);
+  share.onclick=()=>publish(true);
+  async function publish(send){
+    if(savingNow)return;
+    if(s.downloaded){if(send)LumaPhone.share(s.key);return;}
     const save=$('save'),text=save.lastElementChild,alert=$('reminder');
-    savingNow=true;save.disabled=true;
+    savingNow=true;save.disabled=share.disabled=true;
     const mime=s.blob.type.split(';')[0]|| (s.video?'video/webm':'image/jpeg');
-    const chunk=192*1024;
     try{
-      if(!LumaGallery.begin(mime,s.blob.size))throw Error();
-      for(let offset=0;offset<s.blob.size;offset+=chunk) {
-        const packet=await new Promise((resolve,reject)=>{
-          const reader=new FileReader();
-          reader.onerror=reject;
-          reader.onload=()=>resolve(reader.result.split(',')[1]);
-          reader.readAsDataURL(s.blob.slice(offset,offset+chunk));
-        });
-        if(!LumaGallery.append(packet))throw Error();
-        text.textContent='Saving '+Math.min(100,Math.ceil((offset+chunk)*100/s.blob.size))+'%';
-      }
-      if(!LumaGallery.finish())throw Error();
+      await transfer(s.blob,mime,LumaGallery,n=>text.textContent='Saving '+n+'%');
+      s.key=LumaGallery.savedKey();
       s.downloaded=true;
       if(!s.video && s.input)savedPhotos.add(s.input);
       text.textContent='Saved';alert.textContent='Saved in DCIM/Luma.';
+      share.lastElementChild.textContent='Share';
     }catch{
-      LumaGallery.abort();save.disabled=false;
+      save.disabled=false;
       text.textContent='Try saving again';alert.textContent='Couldn’t save. Check your available storage.';
-    }finally{savingNow=false;}
-  };
+    }finally{savingNow=false;share.disabled=false;}
+    if(send && s.downloaded)LumaPhone.share(s.key);
+  }
 
   $('discard').onclick=()=>{
     if(savingNow)return;
     showPanel('Remove this '+(s.video?'video':'photo')+'?',`<p>This removes it from this session. Saved files stay on your device.</p><button id="remove" class="pill primary wide">Remove from gallery</button><button class="pill subtle wide" id="keep">Cancel</button>`);
     $('keep').onclick=()=>gallery(i);
     $('remove').onclick=()=>{
+      if(s.key)LumaGallery.forgetKey(s.key);
       shots.splice(i,1);
       URL.revokeObjectURL(s.url);setThumb();
       if(shots.length)gallery(Math.min(i,shots.length-1));else hidePanel();
     };
   };
 }
-$('gallery').onclick=()=>gallery();
+$('gallery').onclick=()=>requested?LumaPhone.cancelCapture():gallery();
 
 function prefs(){
   const deviceId=activeDevice();
@@ -736,6 +761,8 @@ function help(){
     <h3>Taking photos and videos</h3>
     <p>If a photo comes out black, enable Use preview for photos in Settings. This uses the live image for your shot. Torch support depends on the camera.</p>
     <p>Record sound is off by default. The microphone is requested only for videos with sound. Leaving Luma stops recording.</p>
+    <h3>Share a capture</h3>
+    <p>Open a capture and tap Save &amp; share. Choose the receiving app in Android. If an app asks Luma for a photo, review the picture and destination before confirming.</p>
     <h3>Keep your shots</h3>
     <p>Tap Save to gallery to keep a capture in DCIM/Luma. Unsaved captures are held in memory and can be lost on exit. Save and remove older items if the 160 MB session gallery fills up.</p>
     <p>Luma works offline. The app has no internet permission.</p>`);
