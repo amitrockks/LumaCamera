@@ -12,6 +12,7 @@ const modes=all('[data-mode]'),factors=all('[data-factor]');
 const kit=CameraKit;
 const requested=!!window.LumaCapture;
 if(requested){
+  document.body.classList.add('request');
   modes.forEach(el=>el.hidden=el.dataset.mode!=='photo');
   $('gallery').innerHTML=icon('x');
   label($('gallery'),'Cancel request');
@@ -115,12 +116,14 @@ function renderScan(){
   document.body.classList.toggle('reading',qr);
   $('imageQR').hidden=!qr;
   $('imageQR').disabled=state==='loading';
-  $('delay').hidden=$('gridBtn').hidden=qr;
+  $('delay').hidden=qr;
+  $('gridBtn').hidden=qr||mode==='video';
   $('qrGuide').hidden=!qr||!live;
   $('qrHint').hidden=!qr||!live;
   $('qrHint').textContent=qrPaused?'Tap the shutter to scan again':'Center a QR code';
   $('shutter').classList.toggle('paused',qr&&qrPaused);
   if(qr){
+    setIcon('shutter',qrPaused?'qricon':'pauseBars');
     $('guides').hidden=true;
     label($('shutter'),!live?'Start scanning':qrPaused?'Resume scanning':'Pause scanning');
   }
@@ -137,17 +140,25 @@ function hidePanel(){
   content.replaceChildren();
   queueFrame();
 }
-function showPanel(title,html,cls='') {
+function goBack(){
+  if(savingNow)return;
+  if(!$('backBtn').hidden)$('backBtn').click();
+  else hidePanel();
+}
+function showPanel(title,html,cls='',back=null) {
   stopFrames();
   $('toast').hidden=true;
   $('panelTitle').textContent=title;
   panel.className=cls;
+  $('backBtn').hidden=!back;
+  $('backBtn').onclick=back;
   content.innerHTML=html;
-  if(!panel.open) panel.showModal();
+  if(!panel.open)panel.showModal();
   panel.scrollTop=0;
+  $('closeBtn').focus({preventScroll:true});
 }
 $('closeBtn').onclick=hidePanel;
-panel.oncancel=e=>{e.preventDefault();hidePanel();};
+panel.oncancel=e=>{e.preventDefault();goBack();};
 panel.onclick=e=>{
   if(e.target!==panel)return;
   const r=panel.getBoundingClientRect();
@@ -169,19 +180,28 @@ function render(){
   const loading=state==='loading',live=state==='live';
   const locked=!!(recorder||countdown||starting||busy||loading||changingZoom);
   $('camera').dataset.state=state;
-  let sourceText=titleFor(current);
-  if (live) {
-
-    sourceText=cameraName(track.label)||sourceText;
-  }
+  // Move the same controls between the launch layout and the compact live toolbar.
+  const lensSlot=$(live?'liveLens':'startLens'), gallerySlot=$(live?'thumbSlot':'librarySlot');
+  if($('source').parentElement!==lensSlot)lensSlot.append($('source'));
+  if($('gallery').parentElement!==gallerySlot)gallerySlot.append($('gallery'));
+  const sourceText=(live && cameraName(track?.label))||titleFor(current);
   $('sourceLabel').textContent=sourceText;
-  $('source').title=live ? track.label||sourceText : 'Choose camera';
+  const device=activeDevice();
+  const remembered=!!(live ? device&&settings.preferred===device :
+    (current==='@android'&&settings.nativePreferred&&mode!=='video')||current===settings.preferred);
+  document.body.classList.toggle('recording',!!recorder);
+  label($('source'),'Choose camera, '+sourceText+(remembered?', saved':''));
+  pressed($('quickPin'),remembered);
+  label($('quickPin'),remembered?'Forget saved camera':'Remember current camera');
+  $('quickPin').disabled=!device||locked;
+  $('gridBtn').disabled=locked;
+  $('helpBtn').hidden=mode==='qr';
   $('spinner').hidden=!loading;
   $('powerBtn').hidden=!live || !!(recorder||countdown||busy||starting);
   $('clock').hidden=!recorder;
   $('count').hidden=!countdown;
   $('sound').hidden=mode!=='video'||loading||state==='error'||!!countdown;
-  $('guides').hidden=!settings.grid || state==='error'||loading;
+  $('guides').hidden=!settings.grid || !live;
   pressed($('gridBtn'),settings.grid);
   pressed($('torch'),torch);
   pressed($('sound'),settings.sound);
@@ -208,12 +228,18 @@ function message(status,heading,body,action='',second=''){
   $('enable').querySelector('span').textContent=action;
   $('enable').hidden=!action;
   $('recover').hidden=!second;
-  $('recover').textContent=second;
+  $('recover').querySelector('span').textContent=second;
+  setIcon('recover',status==='idle'?'find':status==='loading'?'x':second==='Camera help'?'help':'lenses');
+  setIcon('enable',action==='Try again'?'flip':mode==='qr'?'qricon':mode==='video'?'movie':'cam');
   render();
 }
 function idle(){
   fault='';offerAndroid=false;
-  message('idle','Camera is off',requested?'Take a photo and review it before returning it to the requesting app.':mode==='qr'?'Scan a code or choose From image.':'Photos and videos stay on your device.','Enable camera','Choose camera');
+  const detail=requested?'Review your photo before returning it to the requesting app.':
+    mode==='qr'?'Scan a code with the camera or tap From image.':
+    mode==='video'&&settings.nativePreferred?'Video uses Photo & video mode. Your Android photo choice is unchanged.':'';
+  message('idle',requested?'Photo request':(settings.preferred || (settings.nativePreferred&&mode!=='video'))?'Saved camera':'Camera off',
+    detail,mode==='qr'?'Start scanning':mode==='video'?'Open video camera':'Open camera','Find working camera');
 }
 function failed(e){
   fault=e.name;
@@ -323,8 +349,9 @@ function enable(){
 }
 $('enable').onclick=enable;
 $('recover').onclick=()=>{
-  if(state==='loading')turnOff();
-  else if($('recover').textContent==='Camera help')help();
+  if(state==='idle')start(settings.preferred||'preferred2',true);
+  else if(state==='loading')turnOff();
+  else if(fault==='NotAllowedError')help();
   else cameras();
 };
 $('powerBtn').onclick=turnOff;
@@ -345,8 +372,9 @@ window.androidPreference=(id,label)=>{
 };
 function forget(){
   delete settings.preferred;delete settings.preferredLabel;delete settings.nativePreferred;
-  if(!track){current=firstChoice();retryExact=false;}
-  savePrefs();render();
+  savePrefs();
+  if(!track){current=firstChoice();retryExact=false;idle();}
+  else render();
 }
 function remember(){
   const id=activeDevice();
@@ -356,8 +384,16 @@ function remember(){
   settings.preferredLabel=track.label||'';
   savePrefs();render();
 }
-function cameras(tab='web'){
-  if(typeof tab!=='string')tab='web';
+$('quickPin').onclick=()=>{
+  if(!activeDevice())return;
+  if(settings.preferred===activeDevice()){
+    forget();toast('Camera preference removed.');
+  }else{
+    remember();toast('Luma will try this camera first.');
+  }
+};
+
+function cameras(tab='web',back=null){
   const native=tab==='android';
   const stamp=++inputRequest;
   showPanel('Choose camera',`
@@ -366,20 +402,20 @@ function cameras(tab='web'){
       <button id="nativePath" aria-pressed="${native}">Android photo</button>
     </div>
     <div class="findBlock">
-      <button class="pill primary" id="scan">${icon('lens')}Find working camera</button>
+      <button class="pill primary" id="scan">${icon('find')}Find working camera</button>
       <label class="setting" for="includeAll"><span>Include front &amp; other cameras</span><input id="includeAll" type="checkbox" role="switch"></label>
     </div>
     <div id="choices" aria-live="polite"></div>
     <div class="pathHint">
-      <small>${native?'This mode saves a JPEG from the preview. A lens listed as “via” opens through a camera group. Some phones restrict these lenses.':'Missing a camera? Android photo mode can list additional lenses. Camera numbers may differ between modes.'}</small>
+      <small>${native?'Android photo uses the preview. A lens marked “via” opens through a camera group.':'Missing a lens? Android photo may list more cameras with different numbers.'}</small>
       <button id="alternate">${native?'Back to photo & video':'View Android cameras'}${icon('flip')}</button>
     </div>
-    ${track?'<button class="wide pill subtle" id="turnOff">Turn camera off</button>':''}`,'cameraMenu');
+    ${track?'<button class="wide pill subtle" id="turnOff">Turn camera off</button>':''}`,'cameraMenu',back);
   const root=$('choices');
   const valid=()=>panel.open && stamp===inputRequest && root===$('choices');
-  $('webPath').onclick=()=>{if(native)cameras('web');};
-  $('nativePath').onclick=()=>{if(!native)cameras('android');};
-  $('alternate').onclick=()=>cameras(native?'web':'android');
+  $('webPath').onclick=()=>{if(native)cameras('web',back);};
+  $('nativePath').onclick=()=>{if(!native)cameras('android',back);};
+  $('alternate').onclick=()=>cameras(native?'web':'android',back);
   if($('turnOff'))$('turnOff').onclick=()=>{turnOff();hidePanel();};
   $('scan').onclick=()=>{
     const include=$('includeAll').checked;
@@ -389,7 +425,7 @@ function cameras(tab='web'){
   function draw(list) {
     if(!valid())return;
     const pin=native?settings.nativePreferred?.id:settings.preferred;
-    const activeId=track&&!native?current:null;
+    const activeId=track&&!native?activeDevice():null;
     const entries=list.map((d,i)=>({
       ...d,
       label:(native?d.label:cameraName(d.label))||'Unnamed input '+(i+1),
@@ -408,19 +444,19 @@ function cameras(tab='web'){
         if(results.has(d.id)&&(!active || !results.get(d.id)))
           notes.push(results.get(d.id)?'Preview seen':'No preview');
       }
-      return `<button class="cameraRow ${active?'on':''}" data-input="${index}" aria-pressed="${active}">
+      return `<button class="cameraRow ${active?'on':''} ${!native && results.get(d.id)===false?'missed':''}" data-input="${index}" aria-pressed="${active}">
         <span class="lensIcon">${icon(d.side==='user'?'flip':'lens')}</span>
         <span class="text">${txt(d.label)}${notes.length?`<small>${txt(notes.join(' · '))}</small>`:''}</span>
-        ${active?icon('check'):icon('down')}</button>`;
+        ${active?icon('check'):saved?icon('bookmark'):icon('next')}</button>`;
     };
     let html='';
     if(!native && activeDevice()){
       const saved=pin===activeId;
-      html+=`<button class="memory" id="pinNow">${icon(saved?'check':'lock')}${saved?'Forget saved camera':'Remember current camera'}</button>`;
+      html+=`<button class="memory" id="pinNow">${icon('bookmark')}${saved?'Forget saved camera':'Remember current camera'}</button>`;
     }
     for(const [side,heading] of [['environment','Back'],['user','Front'],['external','External'],['unknown','Other inputs']]){
       const rows=entries.map((d,i)=>d.side===side?row(d,i):'').join('');
-      if(rows)html+='<h3>'+heading+'</h3>'+rows;
+      if(rows)html+='<h3>'+heading+'</h3><div class="group">'+rows+'</div>';
     }
     if(native && !list.length){
       html+='<p class="emptyHint">No Android cameras listed. Check camera access and refresh the list.</p>';
@@ -429,12 +465,12 @@ function cameras(tab='web'){
         html+='<p class="emptyHint">Camera names may appear after the first preview. You can choose a direction now.</p>';
       }
       html+='<h3>Quick choices</h3><div class="shortcuts">';
-      if(!entries.some(d=>kit.preferred(d.label)))html+='<button data-key="preferred2">Prefer Camera 2 · Back</button>';
+      if(!list.some(d=>kit.preferred(d.label)))html+='<button data-key="preferred2">Prefer Camera 2 · Back</button>';
       html+='<button data-key="environment">Default back</button><button data-key="user">Default front</button></div>';
     }
     html+='<button class="refresh" id="refresh">'+icon('flip')+'Refresh list</button>';
     root.innerHTML=html;
-    $('refresh').onclick=()=>cameras(tab);
+    $('refresh').onclick=()=>cameras(tab,back);
     if($('pinNow'))$('pinNow').onclick=()=>{
       if(pin===activeId)forget();else remember();draw(list);
     };
@@ -472,7 +508,7 @@ function cameras(tab='web'){
       },5500);
     }else{
       root.innerHTML='<p class="emptyHint">Allow Camera for Luma Beta in Android Settings to list inputs.</p><button id="access" class="pill wide subtle">Try again</button>';
-      $('access').onclick=()=>cameras('android');
+      $('access').onclick=()=>cameras('android',back);
     }
   });
 }
@@ -516,7 +552,7 @@ $('torch').onclick=async()=>{
 };
 $('gridBtn').onclick=()=>{settings.grid=!settings.grid;savePrefs();render();};
 $('delay').onclick=()=>{
-  showPanel('Self-timer',[0,3,5,10].map(v=>`<button class="row ${timer===v?'on':''}" data-time="${v}">${v===0?'Off':v+' seconds'}${timer===v?icon('check'):''}</button>`).join(''));
+  showPanel('Self-timer','<div class="timers">'+[0,3,5,10].map(v=>`<button class="pill" aria-pressed="${timer===v}" data-time="${v}">${v===0?'Off':v+'s'}</button>`).join('')+'</div>');
   all('[data-time]').forEach(b=>b.onclick=()=>{timer=+b.dataset.time;hidePanel();render();});
 };
 $('sound').onclick=()=>{settings.sound=!settings.sound;savePrefs();render();toast(settings.sound?'Microphone requested when recording starts.':'Video sound off');};
@@ -527,6 +563,27 @@ modes.forEach(b=>b.onclick=()=>{
   if(mode==='qr' && !track && state!=='loading')enable();
 });
 
+
+// Only a deliberate single-finger horizontal move counts. Never turn a
+// scroll, pinch, or button press into a camera change.
+function swipe(el,move){
+  let origin=null;
+  el.addEventListener('touchstart',e=>{
+    origin=e.touches.length===1&&!e.target.closest('button')?e.touches[0]:null;
+  },{passive:true});
+  el.addEventListener('touchcancel',()=>origin=null);
+  el.addEventListener('touchend',e=>{
+    const point=origin;origin=null;
+    if(!point||e.touches.length||!e.changedTouches.length)return;
+    const dx=e.changedTouches[0].clientX-point.clientX,dy=e.changedTouches[0].clientY-point.clientY;
+    if(Math.abs(dx)>54&&Math.abs(dx)>2*Math.abs(dy))move(dx<0?1:-1);
+  },{passive:true});
+}
+swipe(stage,step=>{
+  if(requested||state!=='live'||panel.open)return;
+  const next=modes[modes.findIndex(b=>b.dataset.mode===mode)+step];
+  if(next&&!next.disabled)next.click();
+});
 
 function clockText(secs){
   return [Math.floor(secs/60),secs%60].map(v=>String(v).padStart(2,'0')).join(':');
@@ -632,9 +689,13 @@ async function transfer(blob,mime,sink,progress=()=>{}){
     if(!sink.finish())throw Error();
   }catch(error){sink.abort();throw error;}
 }
+const unsavedCount=()=>shots.filter(s=>!s.downloaded).length;
 function setThumb(){
+  const count=unsavedCount();
   $('thumb').style.backgroundImage=shots.length?`url('${shots[0].thumb}')`:'';
-  label($('gallery'),shots.length?'Open gallery, '+shots.length+(shots.length===1?' capture':' captures'):'Open gallery');
+  $('unsaved').hidden=!count;
+  $('unsaved').textContent=count>99?'99+':count;
+  label($('gallery'),shots.length?`Open gallery, ${shots.length} captures, ${count} unsaved`:'Open gallery');
 }
 function addShot(blob,thumb,reason,usedPreview=false) {
   const video=blob.type.startsWith('video/');
@@ -645,64 +706,126 @@ function addShot(blob,thumb,reason,usedPreview=false) {
   if(settings.review||reason)gallery();
   else toast('Added to gallery. Save the capture to keep it.');
 }
+// Publish in order. A failure leaves earlier saves intact and the rest retryable.
+async function saveBatch(batch,progress){
+  for(const [i,shot] of batch.entries()){
+    if(shot.downloaded)continue;
+    const mime=shot.blob.type.split(';')[0]||(shot.video?'video/webm':'image/jpeg');
+    await transfer(shot.blob,mime,LumaGallery,n=>progress(i+1,n));
+    shot.key=LumaGallery.savedKey();
+    shot.downloaded=true;
+    if(!shot.video && shot.input)savedPhotos.add(shot.input);
+  }
+}
+function inspect(i){
+  const s=shots[i];
+  showPanel('Photo',`
+    <div class="inspection"><button id="magnify" aria-label="Zoom in"><img src="${s.url}" alt="Captured photo"></button></div>
+    <button class="pill subtle" id="zoomReview">${icon('expand')}Zoom in</button>`,'inspectionPanel',()=>gallery(i));
+  const box=content.querySelector('.inspection');
+  function toggle(e){
+    const photo=$('magnify'),rect=photo.getBoundingClientRect();
+    const x=e.currentTarget===photo&&e.detail?(e.clientX-rect.left)/rect.width:.5;
+    const y=e.currentTarget===photo&&e.detail?(e.clientY-rect.top)/rect.height:.5;
+    const zoomed=box.classList.toggle('magnified');
+    const action=zoomed?'Fit photo':'Zoom in';
+    label(photo,action);
+    $('zoomReview').innerHTML=icon(zoomed?'shrink':'expand')+action;
+    box.scrollLeft=photo.clientWidth*x-box.clientWidth/2;
+    box.scrollTop=photo.clientHeight*y-box.clientHeight/2;
+  }
+  $('zoomReview').onclick=$('magnify').onclick=toggle;
+}
 function gallery(i=0){
   if(savingNow)return;
   if(!shots.length){
-    showPanel('Gallery',`<div class="empty">${icon('album')}<h3>No captures yet</h3><p>Your photos and videos will appear here during this session.</p></div><button class="pill primary wide" id="backCam">Back to camera</button>`);
+    showPanel('Gallery',`<div class="empty">${icon('album')}<h3>No captures yet</h3><p>This gallery shows photos and videos from this session. Find saved files in DCIM/Luma on your phone.</p></div><button class="pill primary wide" id="backCam">Back to camera</button>`);
     $('backCam').onclick=hidePanel;return;
   }
   const s=shots[i];
-  const film=shots.map((item,j)=>`<button aria-label="View ${item.video?'video':'photo'} ${shots.length-j}" class="${j===i?'selected':''}" style="background-image:url('${item.thumb}')" data-shot="${j}">${item.video?icon('play'):''}</button>`).join('');
-  showPanel('Gallery',`
-    ${s.video?`<video id="review" playsinline controls src="${s.url}" poster="${s.thumb}"></video>`:`<img id="review" alt="Captured photo" src="${s.url}">`}
-    ${shots.length>1?`<div class="film">${film}</div>`:''}
+  const film=shots.map((item,j)=>`<button class="tile" aria-pressed="${j===i}" style="background-image:url('${item.thumb}')" data-shot="${j}">${item.video?icon('play'):''}</button>`).join('');
+  showPanel(shots.length>1?`Gallery · ${i+1} of ${shots.length}`:'Gallery',`
+    <div class="reviewStage">
+      ${s.video?`<video id="review" playsinline controls src="${s.url}" poster="${s.thumb}"></video>`:`<img id="review" alt="Captured photo" src="${s.url}"><button id="inspect" class="icon glass" aria-label="Inspect photo">${icon('expand')}</button>`}
+    </div>
+    <div class="reviewBar"><small id="stats"></small><button id="saveAll"></button></div>
+    ${shots.length>1?`<div class="film" aria-label="Captures">${film}</div>`:''}
+    ${s.reason?`<p class="warning">${txt(s.reason)}</p>`:''}
     <div class="saver">
       <button id="discard" class="icon" aria-label="Remove from gallery" title="Remove from gallery">${icon('trash')}</button>
-      <button id="save" class="pill primary" ${s.downloaded?'disabled':''}>${icon('download')}<span>${s.downloaded?'Saved':'Save to gallery'}</span></button>
+      <button id="save" class="pill primary">${icon('download')}<span>Save to gallery</span></button>
     </div>
-    <button id="share" class="pill subtle wide">${icon('shareIcon')}<span>${s.downloaded?'Share':'Save &amp; share'}</span></button>
-    ${s.reason?`<p class="note warning">${txt(s.reason)}</p>`:''}
-    <small class="note" id="stats"></small>
-    <small id="reminder">${s.downloaded?'Saved in DCIM/Luma.':'Save before leaving the app.'}</small>`, 'viewer');
+    <button id="share" class="pill subtle wide">${icon('shareIcon')}<span>Save &amp; share</span></button>
+    <small id="reminder" role="status"></small>`,'viewer');
   const preview=$('review'),stats=$('stats');
   function dimensions(){
     const w=s.video?preview.videoWidth:preview.naturalWidth;
     const h=s.video?preview.videoHeight:preview.naturalHeight;
     const size=s.blob.size>1e6?(s.blob.size/1e6).toFixed(1)+' MB':Math.ceil(s.blob.size/1000)+' KB';
-    stats.textContent=[s.usedPreview?'Preview frame':s.name.split('.').pop().toUpperCase(),w&&h?w+' × '+h:'',size].filter(Boolean).join(' · ');
+    stats.textContent=[s.usedPreview?'Preview':s.name.split('.').pop().toUpperCase(),w&&h?w+' × '+h:'',size].filter(Boolean).join(' · ');
   }
   preview.onload=preview.onloadedmetadata=dimensions;dimensions();
-  preview.onerror=()=>{stats.textContent='Preview unavailable. Save the file and check Gallery.';};
-  all('[data-shot]').forEach(b=>b.onclick=()=>gallery(+b.dataset.shot));
-  const selected=content.querySelector('.selected');
-  if(selected)selected.parentElement.scrollLeft=selected.offsetLeft-100;
+  preview.onerror=()=>{stats.textContent='Preview unavailable. Check the saved file.';};
+  if(!s.video){
+    $('inspect').onclick=()=>{if(!savingNow)inspect(i);};
+    swipe(preview,step=>{if(shots[i+step])gallery(i+step);});
+  }
+  const tiles=all('[data-shot]');
+  tiles.forEach((b,j)=>b.onclick=()=>gallery(j));
+  const tile=tiles[i];
+  if(tile)tile.parentElement.scrollLeft=tile.offsetLeft-(tile.parentElement.clientWidth-tile.offsetWidth)/2;
 
-  const share=$('share');
-  $('save').onclick=()=>publish(false);
+  const save=$('save'),share=$('share'),batch=$('saveAll'),note=$('reminder');
+  function sync(){
+    setThumb();
+    tiles.forEach((b,j)=>{
+      const item=shots[j];
+      b.classList.toggle('pending',!item.downloaded);
+      label(b,`View ${item.video?'video':'photo'} ${j+1}, ${item.downloaded?'saved':'unsaved'}`);
+    });
+    const n=unsavedCount();
+    batch.hidden=n<2&&!(s.downloaded&&n);
+    batch.textContent=`Save all (${n})`;
+    save.disabled=s.downloaded;
+    save.lastElementChild.textContent=s.downloaded?'Saved':'Save to gallery';
+    setIcon('save',s.downloaded?'check':'download');
+    share.lastElementChild.textContent=s.downloaded?'Share':'Save & share';
+    note.textContent=s.downloaded?'Saved in DCIM/Luma':'Only in this session. Save before leaving Luma.';
+    note.className=s.downloaded?'saved':'';
+  }
+  sync();
+  save.onclick=()=>publish(false);
   share.onclick=()=>publish(true);
-  async function publish(send){
+  batch.onclick=()=>publish(false,true);
+  async function publish(send,every=false){
     if(savingNow)return;
-    if(s.downloaded){if(send)LumaPhone.share(s.key);return;}
-    const save=$('save'),text=save.lastElementChild,alert=$('reminder');
-    savingNow=true;save.disabled=share.disabled=true;
-    const mime=s.blob.type.split(';')[0]|| (s.video?'video/webm':'image/jpeg');
+    if(!every&&s.downloaded){if(send)LumaPhone.share(s.key);return;}
+    const list=every?shots.filter(item=>!item.downloaded):[s];
+    const controls=all('#panel button');
+    savingNow=true;
+    controls.forEach(b=>b.disabled=true);
     try{
-      await transfer(s.blob,mime,LumaGallery,n=>text.textContent='Saving '+n+'%');
-      s.key=LumaGallery.savedKey();
-      s.downloaded=true;
-      if(!s.video && s.input)savedPhotos.add(s.input);
-      text.textContent='Saved';alert.textContent='Saved in DCIM/Luma.';
-      share.lastElementChild.textContent='Share';
+      await saveBatch(list,(number,n)=>{
+        save.lastElementChild.textContent=list.length>1?`Saving ${number} of ${list.length}`:`Saving ${n}%`;
+        note.textContent='Saving to DCIM/Luma…';
+      });
     }catch{
-      save.disabled=false;
-      text.textContent='Try saving again';alert.textContent='Couldn’t save. Check your available storage.';
-    }finally{savingNow=false;share.disabled=false;}
+      sync();
+      note.className='warning';
+      note.textContent=`Save stopped. ${unsavedCount()} unsaved. Check available storage.`;
+      return;
+    }finally{
+      savingNow=false;
+      controls.forEach(b=>b.disabled=false);
+      save.disabled=s.downloaded;
+    }
+    sync();
     if(send && s.downloaded)LumaPhone.share(s.key);
   }
-
   $('discard').onclick=()=>{
     if(savingNow)return;
-    showPanel('Remove this '+(s.video?'video':'photo')+'?',`<p>This removes it from this session. Saved files stay on your device.</p><button id="remove" class="pill primary wide">Remove from gallery</button><button class="pill subtle wide" id="keep">Cancel</button>`);
+    const kind=s.video?'video':'photo';
+    showPanel('Remove '+kind+'?',`<p>${s.downloaded?'The saved file will stay on your phone.':'This '+kind+' has not been saved. Removing it will permanently discard it.'}</p><button id="remove" class="pill danger wide">Remove from session</button><button class="pill subtle wide" id="keep">Cancel</button>`,'confirm',()=>gallery(i));
     $('keep').onclick=()=>gallery(i);
     $('remove').onclick=()=>{
       if(s.key)LumaGallery.forgetKey(s.key);
@@ -717,65 +840,76 @@ $('gallery').onclick=()=>requested?LumaPhone.cancelCapture():gallery();
 function prefs(){
   const deviceId=activeDevice();
   const isSaved=deviceId&&deviceId===settings.preferred;
-  const toggle=(name,title,sub)=>`<label class="setting"><span>${title}<small>${sub}</small></span><input type="checkbox" role="switch" data-option="${name}" ${settings[name]?'checked':''}></label>`;
+  const toggle=(name,symbol,title,sub)=>`<label class="setting">${icon(symbol)}<span>${title}<small>${sub}</small></span><input type="checkbox" role="switch" data-option="${name}" ${settings[name]?'checked':''}></label>`;
   const choices=[['auto','Auto'],['720','720p'],['1080','1080p'],['2160','4K']].map(([id,title])=>`<option value="${id}" ${settings.quality===id?'selected':''}>${title}</option>`).join('');
+  const saved=settings.nativePreferred?.label||cameraName(settings.preferredLabel||'')||'Camera 2 · Back';
+  const hasChoice=settings.preferred||settings.nativePreferred;
   showPanel('Settings',`
-    <label class="setting"><span>Video quality<small>Auto is the most compatible.</small></span><span class="select"><select id="quality">${choices}</select><svg class="small"><use href="#down"/></svg></span></label>
-    ${toggle('previewOnly','Use preview for photos','Try this if full-resolution photos fail or appear black.')}
-    ${toggle('review','Review after capture','Open the gallery after each shot.')}
-    ${toggle('sound','Record sound','Ask for the microphone when recording video.')}
-    ${toggle('grid','Grid lines','Show a rule-of-thirds grid.')}
-    ${deviceId||settings.preferred||settings.nativePreferred?`<button id="prefer" class="row"><span class="text">${!deviceId||isSaved?'Forget saved camera':'Remember this camera'}<small>${!deviceId||isSaved?'Go back to preferring Camera 2, facing back.':'Try this input first next time you enable the camera.'}</small></span>${isSaved?icon('check'):''}</button>`:''}
-    ${track?`<small class="note">Live preview · ${feed.videoWidth} × ${feed.videoHeight} · ${txt(track.label||titleFor(current))}</small>`:''}
-    <button class="row" id="helpRow">${icon('help')}<span class="text">Camera help</span></button>
-    <button class="row" id="direct">${icon('cam')}<span class="text">Android photo mode</span></button>
-    ${track?`<button class="pill wide subtle" id="offRow">${icon('power')}Turn camera off</button>`:''}`);
+    <h3>Camera</h3>
+    <div class="group">
+      <button class="row" id="lensRow">${icon('lenses')}<span class="text">Choose camera<small>${hasChoice?'Saved':'First choice'} · ${txt(saved)}</small></span>${icon('next')}</button>
+      ${deviceId||hasChoice?`<button id="prefer" class="row">${icon('bookmark')}<span class="text">${!deviceId||isSaved?'Forget saved camera':'Remember this camera'}<small>${!deviceId||isSaved?'Try Camera 2 · Back first again.':txt(titleFor(current))}</small></span></button>`:''}
+      ${toggle('grid','grid','Grid lines','Show the rule of thirds.')}
+    </div>
+    ${track?`<small class="note">Live · ${feed.videoWidth} × ${feed.videoHeight} · ${txt(cameraName(track.label)||titleFor(current))}</small>`:''}
+    <h3>Capture</h3>
+    <div class="group">
+      ${toggle('previewOnly','cam','Use preview for photos','Try this if full-size photos fail or look black.')}
+      ${requested?'':toggle('review','album','Review after capture','Show each shot before taking the next.')}
+      ${requested?'':`<label class="setting">${icon('movie')}<span>Video quality<small>Auto works on most cameras.</small></span><span class="select"><select id="quality">${choices}</select>${icon('down')}</span></label>
+      ${toggle('sound','mic','Record sound','Use the microphone for video.') }`}
+    </div>
+    <h3>Support</h3>
+    <div class="group">
+      <button class="row" id="helpRow">${icon('help')}<span class="text">Camera help</span>${icon('next')}</button>
+      <button class="row" id="direct">${icon('cam')}<span class="text">Android photo mode<small>Try additional lenses.</small></span>${icon('next')}</button>
+    </div>
+    ${track?`<button class="pill wide subtle" id="offRow">${icon('power')}Turn camera off</button>`:''}
+    <small class="about">Luma Camera · v1.4 beta</small>`,'settings');
   all('[data-option]').forEach(box=>box.onchange=()=>{settings[box.dataset.option]=box.checked;savePrefs();render();});
   if($('prefer'))$('prefer').onclick=()=>{
     if(isSaved||!deviceId)forget();else remember();
     hidePanel();render();
     toast(settings.preferred?'Camera preference saved on this device.':'Camera preference removed.');
   };
-  $('quality').onchange=e=>{
+  if($('quality'))$('quality').onchange=e=>{
     settings.quality=e.target.value;savePrefs();hidePanel();
-    if(track)start(current,false,{manual:true});else toast('Quality will apply when you enable the camera.');
+    if(track)start(current,false,{manual:true});else toast('Quality will apply when you open the camera.');
   };
-  $('helpRow').onclick=help;
-  $('direct').onclick=()=>cameras('android');
+  $('helpRow').onclick=()=>help(prefs);
+  $('lensRow').onclick=()=>cameras('web',prefs);
+  $('direct').onclick=()=>cameras('android',prefs);
   if($('offRow'))$('offRow').onclick=()=>{hidePanel();turnOff();};
 }
 $('prefs').onclick=prefs;
-
-function help(){
+function help(back=null){
+  const topic=(title,detail,open=false)=>`<details ${open?'open':''}><summary>${title}${icon('down')}</summary><p>${detail}</p></details>`;
   showPanel('Camera help',`
-    ${fault?`<p class="warning">Last error · ${txt(fault)}</p>`:''}
-    <p>Close the browser camera first. Tap Enable camera and allow Camera. If permission was denied, open Android Settings, then Apps, Luma Beta, Permissions.</p>
-    <h3>Camera 2, facing back</h3>
-    <p>Luma tries this rear label first unless you remember another camera. Tap the top camera name to switch. Find working camera searches the back inputs first. Turn on Include front &amp; other cameras to widen the search.</p>
-    <p>Search stops at a live preview. If it looks black or frozen, choose another input. Verify a saved picture before you remember a camera. Android photo mode may list lenses with different numbers.</p>
-    <button class="pill subtle wide" id="tryInput">Choose camera</button>
-    <button class="pill subtle wide" id="direct">Android photo mode</button>
-    <h3>Scan a QR code</h3>
-    <p>Select Scan and center the code inside the yellow corners. The shutter pauses or resumes scanning. From image reads a saved picture. You can copy a result or choose to open a website or compatible UPI link.</p>
-    <p>QR recognition runs on the phone using ZXing Core 3.5.4. Luma never opens a link or payment app automatically.</p>
-    <h3>Taking photos and videos</h3>
-    <p>If a photo comes out black, enable Use preview for photos in Settings. This uses the live image for your shot. Torch support depends on the camera.</p>
-    <p>Record sound is off by default. The microphone is requested only for videos with sound. Leaving Luma stops recording.</p>
-    <h3>Share a capture</h3>
-    <p>Open a capture and tap Save &amp; share. Choose the receiving app in Android. If an app asks Luma for a photo, review the picture and destination before confirming.</p>
-    <h3>Keep your shots</h3>
-    <p>Tap Save to gallery to keep a capture in DCIM/Luma. Unsaved captures are held in memory and can be lost on exit. Save and remove older items if the 160 MB session gallery fills up.</p>
-    <p>Luma works offline. The app has no internet permission.</p>`);
-  $('tryInput').onclick=cameras;
-  $('direct').onclick=()=>cameras('android');
+    ${fault?`<p class="warning">${icon('warning')}${txt(fault)}</p>`:''}
+    <button class="pill primary wide" id="tryInput">${icon('lenses')}Choose camera</button>
+    <button class="pill subtle wide" id="direct">${icon('cam')}Android photo mode</button>
+    <h3>Common questions</h3>
+    <div class="group">
+      ${topic('Why won’t the camera open?','Close other camera apps and browser tabs. In Android Settings, open Apps, then Luma Beta, Permissions and allow Camera. If access is already on, try Android photo mode.',!!fault)}
+      ${topic('How do I find a working camera?','Tap Find working camera to try rear cameras. To include other lenses, tap the camera name, turn on Include front &amp; other cameras, then run the search. The search detects frames but can stop at a black or frozen picture. Try another lens if it does.',!fault)}
+      ${topic('How do I keep my camera choice?','Check a saved photo, then tap the bookmark on the live preview. A yellow bookmark means Luma will try that camera first. Tap it again to forget it. In Android photo, tap Remember and go Back.')}
+      ${topic('Why is my saved photo black?','If the preview moves but photos look black, turn on Use preview for photos in Settings. Photos will match the preview resolution.')}
+      ${topic('Where are my photos and videos?','The gallery in Luma only shows this session. Tap Save to gallery or Save all before leaving. Saved files are in DCIM/Luma. When the 160 MB session fills up, remove saved items from this session. Android photo saves directly unless another app requests a picture.')}
+      ${topic('How can I share a capture?','Tap Save &amp; share in the session gallery, then choose a destination. Cancelling the share keeps the saved file. For an app request, check the picture and the requesting package before confirming.')}
+      ${topic('How does video work?','Tap Video, then the red shutter. Use the microphone button to enable sound before recording. Leaving Luma stops recording. If a recording fails, try 1× zoom and Auto quality.')}
+      ${topic('How do I scan a QR code?','Tap Scan to open the scanner. Fit the entire QR code inside the corners. Tap the image button at the top for a screenshot. The offline scanner uses ZXing Core 3.5.4. Links and payment requests only open when you choose.')}
+    </div>
+    <small class="about">Luma Camera · v1.4 beta · Works offline</small>`,'helpPanel',back);
+  $('tryInput').onclick=()=>cameras('web',()=>help(back));
+  $('direct').onclick=()=>cameras('android',()=>help(back));
 }
-$('helpBtn').onclick=help;
+$('helpBtn').onclick=()=>help();
 window.handlePhoneBack=()=>{
   if(savingNow)return 'handled';
-  if(panel.open){hidePanel();return 'handled';}
+  if(panel.open){goBack();return 'handled';}
   if(recorder){endRecording();return 'handled';}
   if(countdown||starting){cancelDelay();return 'handled';}
-  if(track||pending){turnOff();return 'handled';}
+  if(track||pending||state==='error'){turnOff();return 'handled';}
   return shots.some(s=>!s.downloaded)?'unsaved':'leave';
 };
 window.addEventListener('pagehide',turnOff);

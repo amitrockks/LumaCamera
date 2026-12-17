@@ -86,7 +86,7 @@ const body=load('index.html').replace('./aperture.svg',data('aperture.svg','imag
   const prefs=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('luma-preferences-v1')));
   await p.goto('https://appassets.androidplatform.net/');
   await p.evaluate(()=>document.fonts.ready);await shot('idle');
-  await tap('#recover');await p.waitForSelector('[data-input="4"]');await shot('menu');
+  await tap('#source');await p.waitForSelector('[data-input="4"]');await shot('menu');
   assert.deepEqual(await p.evaluate(()=>trials),[]);
   await tap('#scan');await active('working');await tap('#source');await tap('#pinNow');
   assert.equal((await prefs()).preferred,'working');await shot('liveMenu');
@@ -124,7 +124,10 @@ const body=load('index.html').replace('./aperture.svg',data('aperture.svg','imag
   assert.match(await p.evaluate(()=>LumaGallery.mime),/^video/);
   await tap('#closeBtn');await tap('#powerBtn');
   await p.evaluate(()=>window.denied=true);await tap('#enable');await p.waitForSelector('main[data-state="error"]');
-  await shot('denied');await tap('#source');await tap('#nativePath');await p.waitForSelector('#access');
+  await shot('denied');await tap('#recover');await p.waitForSelector('.helpPanel');
+  assert.equal(await p.evaluate(()=>handlePhoneBack()),'handled');
+  assert.equal(await p.evaluate(()=>handlePhoneBack()),'handled');
+  await p.waitForSelector('main[data-state="idle"]');await tap('#source');await tap('#nativePath');await p.waitForSelector('#access');
   await p.evaluate(()=>window.denied=false);await tap('#access');await p.waitForSelector('[data-input="0"]');
   await tap('#includeAll');await tap('#scan');assert.equal(await p.evaluate(()=>calls.at(-1)[0]),'@all');
   await p.reload();
@@ -162,9 +165,11 @@ const body=load('index.html').replace('./aperture.svg',data('aperture.svg','imag
   await shot('qrSuccess');
   await p.evaluate(()=>{window.hold=true;window.qrResume();});
   await p.waitForTimeout(410);await shot('qrLive');
-  for(const [width,height] of [[320,568],[780,360],[412,882]]){
+  for(const [width,height] of [[320,568],[376,653],[393,830],[568,320],[780,360],[412,882]]){
     await p.setViewportSize({width,height});await p.waitForTimeout(180);await shot('qr'+width);
-    assert.ok(await p.evaluate(()=>document.body.scrollWidth<=window.innerWidth));
+    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth &&
+      document.querySelector('#shutter').getBoundingClientRect().bottom<=window.innerHeight &&
+      document.querySelector('#torch').getBoundingClientRect().width>=44));
   }
   await p.setViewportSize({width:384,height:780});
   await tap('[data-mode="photo"]');
@@ -183,9 +188,56 @@ const body=load('index.html').replace('./aperture.svg',data('aperture.svg','imag
   await tap('#closeBtn');await tap('#powerBtn');await shot('qrIdle');
   console.log('PASS: the camera canvas sent a JPEG to the real JVM decoder, found the test text, paused, resumed, ignored stale frames and supported image selection.');
   await p.evaluate(()=>localStorage.clear());
+  await p.reload();
+  assert.equal(await p.locator('#shutter').isVisible(),false);
+  await tap('#recover');await active('working');
+  assert.deepEqual(await p.evaluate(()=>trials),['working']);
+  await tap('#quickPin');assert.equal((await prefs()).preferred,'working');
+  await tap('#gridBtn');assert.equal(await p.locator('#guides').isVisible(),true);
+  await tap('#delay');await tap('[data-time="5"]');await tap('#shutter');
+  assert.ok(await p.locator('#count').isVisible());
+  await tap('#shutter');assert.ok(!await p.locator('#count').isVisible());
+  await tap('#delay');await tap('[data-time="0"]');
+  const swipe=(selector,delta)=>p.locator(selector).evaluate((el,dx)=>{
+    const finger=x=>new Touch({identifier:1,target:el,clientX:x,clientY:140});
+    el.dispatchEvent(new TouchEvent('touchstart',{touches:[finger(160)],bubbles:true}));
+    el.dispatchEvent(new TouchEvent('touchend',{changedTouches:[finger(160+dx)],bubbles:true}));
+  },delta);
+  await swipe('#stage',-100);
+  assert.equal(await p.locator('[data-mode="video"]').getAttribute('aria-pressed'),'true');
+  await swipe('#stage',100);
+  assert.equal(await p.locator('[data-mode="photo"]').getAttribute('aria-pressed'),'true');
+  await tap('#prefs');await tap('#helpRow');await tap('#backBtn');await tap('#closeBtn');
+  await tap('#shutter');await p.waitForSelector('#save');await tap('#closeBtn');
+  await tap('#shutter');await p.waitForSelector('#saveAll');await shot('gallery');
+  assert.equal(await p.locator('#saveAll').textContent(),'Save all (2)');
+  await swipe('#review',-100);
+  assert.equal(await p.locator('[data-shot="1"]').getAttribute('aria-pressed'),'true');
+  await tap('[data-shot="0"]');await tap('#inspect');await tap('#zoomReview');
+  assert.ok(await p.locator('.magnified').isVisible());await tap('#backBtn');
+  await p.evaluate(()=>{
+    window.writes=0;
+    const finish=LumaGallery.finish;
+    LumaGallery.finish=function(){return ++window.writes!==2&&finish.call(this);};
+  });
+  await tap('#saveAll');
+  await p.waitForFunction(()=>document.querySelector('#reminder').textContent.includes('Save stopped'));
+  assert.equal(await p.locator('#unsaved').textContent(),'1');
+  assert.equal(await p.locator('.pending').count(),1);
+  await tap('#saveAll');
+  await p.waitForFunction(()=>window.writes===3&&document.querySelector('#unsaved').hidden);
+  assert.equal(await p.locator('#saveAll').isVisible(),false);
+  await tap('#closeBtn');await tap('#powerBtn');
+  assert.equal(await p.locator('#title').textContent(),'Saved camera');
+  assert.equal(await p.locator('#guides').isVisible(),false);
+  assert.equal(await p.evaluate(()=>handlePhoneBack()),'leave');
+  console.log('PASS: one-tap rear camera search, bookmark, swipe modes, nested panels, gallery review and retry after a partial save.');
+  await p.evaluate(()=>localStorage.clear());
   await p.goto('https://appassets.androidplatform.net/?request');
-  assert.equal(await p.locator('[data-mode]:visible').count(),1);
+  assert.equal(await p.locator('[data-mode]:visible').count(),0);
   await shot('request');await tap('#enable');await active('working');
+  await swipe('#stage',-100);
+  assert.equal(await p.locator('[data-mode="photo"]').getAttribute('aria-pressed'),'true');
   assert.equal(await p.evaluate(()=>window.reviewed),undefined);
   await tap('#shutter');await p.waitForFunction(()=>window.reviewed>100);
   assert.equal(await p.locator('#save').count(),0);

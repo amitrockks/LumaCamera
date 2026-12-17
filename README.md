@@ -9,11 +9,12 @@
 </p>
 
 <p align="center">
-  <strong>v1.3 beta</strong> · Android 10+ · Works offline
+  <strong>v1.4 beta</strong> · Android 10+ · Works offline
 </p>
 
 <p align="center">
   <a href="#take-your-first-photo">Quick start</a> ·
+  <a href="#review-and-save-captures">Gallery</a> ·
   <a href="#use-luma-with-other-apps">App integration</a> ·
   <a href="#scan-a-qr-code">QR scanning</a> ·
   <a href="#troubleshooting">Troubleshooting</a> ·
@@ -27,17 +28,30 @@ That observation led to Luma. It lets you choose which camera to open first and 
 
 Luma can only use cameras the phone makes available. It cannot repair hardware or change which camera another app opens.
 
+![Luma launch screen, camera chooser and live controls with a simulated feed](docs/Luma-Camera-1.4-Preview.png)
+
 ## Take your first photo
 
 Install the [Android build](#build-from-source) and open **Luma Beta**. Close other apps or browser tabs that may be using the camera.
 
-1. Tap **Choose camera → Find working camera** and grant camera access. The search starts with rear cameras. To widen it, turn on **Include front & other cameras** before starting the search.
-2. Point the camera at something easy to check, such as a page of printed text. Press the shutter, then tap **Save to gallery**.
-3. Open the photo in your phone’s gallery and check that the text is readable.
-4. In Luma, tap the camera name and select **Remember current camera**. Reopen the app, tap **Enable camera**, and take a second photo to confirm the choice still works.
+1. Tap **Open camera** to try the camera shown on the home screen. If you don’t know which one works, tap **Find working camera**. Allow camera access when prompted.
+2. Point the camera at a page of printed text. Press the shutter, then tap **Save to gallery**.
+3. Check that the saved photo is readable in your phone’s gallery. In Luma, open the working camera and tap the bookmark on the preview. A yellow bookmark means Luma will try that camera first.
+4. Reopen Luma and tap **Open camera** to confirm the choice. The camera stays off until you start it.
+
+The home screen search tries rear cameras only. To try a specific lens, tap the camera name. To widen the search, turn on **Include front & other cameras** in that menu, then tap **Find working camera**.
+
+## Review and save captures
+
+In **Photo & video**, tap a mode or swipe across the live preview to move between **Photo**, **Video** and **Scan**. Turn off **Settings → Review after capture** if you want to take several shots in a row.
 
 > [!IMPORTANT]
-> In **Photo & video**, captures stay in memory until you tap **Save to gallery**. Save anything you want to keep before leaving the app. Saved files go to `DCIM/Luma`.
+> The session gallery holds captures in memory. Save the ones you want to keep before leaving Luma. Saved files go to `DCIM/Luma`.
+
+- Tap the thumbnail to open the session gallery. The yellow count shows how many items still need saving. A yellow dot marks each unsaved item.
+- Swipe across a photo or select a thumbnail to browse. Tap the expand icon to inspect a photo, then tap the image to zoom and drag to pan.
+- Tap **Save to gallery** for one item or **Save all** for the remaining items. If a save stops, check your available storage and retry. Luma skips items saved earlier in the session.
+- Removing a capture from the session frees space. Any copy saved to your phone stays there.
 
 ## Use Luma with other apps
 
@@ -68,7 +82,7 @@ For Java callers, use the [example activity](test/requester/TestActivity.java) w
 
 Tap **Scan** beside **Video** to read a QR code with the current camera. Center the entire code inside the yellow guide. Luma pauses when it finds a result. Use **Scan again** or tap the shutter to resume.
 
-- **Screenshots and photos** — Tap **From image** at the top of the Scan screen and select a picture in the Android file picker.
+- **Screenshots and photos** — Tap **From image** (the image button at the top of the Scan screen) and select a picture in the Android file picker.
 - **Android photo mode** — Tap **Scan QR** to scan directly from the native preview. Choose **Stop scan** to return to photos.
 - **Links and payments** — Check the web address before tapping **Open link**. For a supported payment code, **Open UPI app** lets you choose a payment app. Verify the recipient and amount there before approving anything. Luma never asks for your PIN.
 
@@ -81,7 +95,7 @@ To try the scanner without opening a website or payment app, display the [sample
 | **Photo & video** | Start here. Uses [WebView camera access](app/src/main/assets/media.js), the same approach a website uses. | Photos and videos. Sound is off by default. |
 | **Android photo** | Try this if a camera is missing or the first mode cannot start a preview. Uses [Android’s Camera2 API](app/src/main/java/app/luma/pocket/DirectCamera.java) directly. | A JPEG from the portrait preview, saved directly to the gallery. |
 
-With no saved preference, **Enable camera** looks for the rear camera labeled **Camera 2** first, then tries the default rear input. Camera numbers vary across phones and can differ between modes.
+With no saved preference, **Open camera** looks for the rear camera labeled **Camera 2** first, then tries the default rear input. Camera numbers vary across phones and can differ between modes.
 
 In **Android photo**, a label like **Back 3 via 0** means Luma requests sensor 3 through camera group 0. Android decides which [individual cameras](https://developer.android.com/media/camera/camera2/multi-camera) are available. Tap **Change** to try another input, or **Remember** and then **Back** to keep your selection.
 
@@ -106,7 +120,7 @@ The app loads its interface from bundled files. [Gallery.java](app/src/main/java
 
 ## Build from source
 
-The app installs as **Luma Beta** (`app.luma.pocket.beta`). It can coexist with the original Luma Camera app. A build signed with the same key as v1.2 beta updates that installation in place.
+The app installs as **Luma Beta** (`app.luma.pocket.beta`). It can coexist with the original Luma Camera app. A build signed with the same key as v1.3 beta updates that installation in place.
 
 ### Android Studio
 
@@ -121,7 +135,7 @@ export ANDROID_SDK_ROOT="$HOME/Library/Android/sdk"
 bash build.sh
 ```
 
-The script signs the APK, verifies alignment and signature, and writes `build/Luma-Camera-1.3-beta.apk`. On first use, it creates a signing key at `~/.android/luma-local.p12`. Keep the key private and backed up. Updating an existing installation requires the same signing key.
+The script signs the APK, verifies alignment and signature, and writes `build/Luma-Camera-1.4-beta.apk`. On first use, it creates a signing key at `~/.android/luma-local.p12`. Keep the key private and backed up. Updating an existing installation requires the same signing key.
 
 ## Testing
 
@@ -131,7 +145,7 @@ Run the camera selection, media saving, native routing, and QR decoding tests wi
 bash test/run.sh
 ```
 
-The optional [interface test](test/ui.cjs) uses Playwright and Chromium with simulated camera streams. It passes an image from a simulated preview through the Java QR decoder. Run `bash test/ui.sh` with both installed. Set `CHROME_BIN` to use an existing Chromium executable.
+The optional [interface test](test/ui.cjs) uses Playwright and Chromium with simulated camera streams. It exercises search, camera selection, bookmarks, swipes, timers, gallery saves, interrupted saves, sharing and external photo requests. It also passes an image from a simulated preview through the Java QR decoder. Run `bash test/ui.sh` with both installed. Set `CHROME_BIN` to use an existing Chromium executable.
 
 **Testing on a phone?** Include the model, Android version, Luma version, mode, and exact camera label in your report. Record three results separately — whether the preview moved, whether the saved file was readable, and whether the same camera worked after relaunch. A description is enough. Please leave out personal photos and device identifiers.
 

@@ -12,6 +12,7 @@
 <body>
 <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
 <symbol id="qricon" viewBox="0 0 24 24"><path d="M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5"/><path d="M7 7h3v3H7zm7 0h3v3h-3zm-7 7h3v3H7zm7 0v3m3-3h.01M17 17h.01"/></symbol>
+<symbol id="scanImage" viewBox="0 0 24 24"><rect x="2.5" y="3.5" width="16" height="16" rx="3"/><path d="m3 16 4-4a2 2 0 0 1 3 0l2 2 3-3m3.5 3.5v8m-4-4h8"/><circle cx="8" cy="9" r="1.4"/></symbol>
 <symbol id="cam" viewBox="0 0 24 24"><path d="M3.9 6.6H7l1.5-2.4q.4-.7 1.2-.7h4.6q.8 0 1.2.7L17 6.6h3.1c1.2 0 2.1.9 2.1 2.1v9.5c0 1.3-1 2.3-2.3 2.3H4.1a2.3 2.3 0 0 1-2.3-2.3V8.7c0-1.2.9-2.1 2.1-2.1Z"/><circle cx="12" cy="13" r="4"/></symbol>
 <symbol id="lens" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.6"/><circle cx="12" cy="12" r="5.5"/><path d="M9.5 12a2.5 2.5 0 0 1 2.5-2.5"/></symbol>
 <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
@@ -24,7 +25,6 @@
 <symbol id="flip" viewBox="0 0 24 24"><path d="M21 4v5h-5M3 20v-5h5M3.2 9a9.2 9.2 0 0 1 15.3-3.1L21 9M3 15l2.5 3.1A9.2 9.2 0 0 0 20.8 15"/></symbol>
 <symbol id="expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></symbol>
 <symbol id="shrink" viewBox="0 0 24 24"><path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m16 0h-5v5"/></symbol>
-<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2.3"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4.5v2"/></symbol>
 <symbol id="x" viewBox="0 0 24 24"><path d="m5.5 5.5 13 13m0-13-13 13"/></symbol>
 <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
 <symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4m-4 0h8"/></symbol>
@@ -35,68 +35,88 @@
 <symbol id="power" viewBox="0 0 24 24"><path d="M12 2v9m-5-6a9 9 0 1 0 10 0"/></symbol>
 <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="m6 4 13 8-13 8Z"/></symbol>
 <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.3"/><path d="M9 9a3 3 0 1 1 4.5 2.6Q12 12.5 12 14m0 3h.01"/></symbol>
+<symbol id="movie" viewBox="0 0 24 24"><rect x="2.5" y="5" width="13" height="14" rx="3.5"/><path d="m15.5 10 5-3.2q1-.6 1 .6v9.2q0 1.2-1 .6l-5-3.2Z"/></symbol>
+<symbol id="lenses" viewBox="0 0 24 24"><circle cx="7.7" cy="7.4" r="4.3"/><circle cx="7.7" cy="17.2" r="3.6"/><circle cx="17.8" cy="12.1" r="3.6"/><circle cx="17.6" cy="4.7" r="1.1" fill="currentColor" stroke="none"/><circle cx="17.6" cy="19.6" r="1.1" fill="currentColor" stroke="none"/></symbol>
+<symbol id="find" viewBox="0 0 24 24"><path d="M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3M3 16v3q0 2 2 2h3m8 0h3q2 0 2-2v-3"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/></symbol>
+<symbol id="bookmark" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-4.7L5 21Z"/></symbol>
+<symbol id="backArrow" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
+<symbol id="next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="pauseBars" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
+<symbol id="warning" viewBox="0 0 24 24"><path d="M2 18 10.3 4a2 2 0 0 1 3.4 0L22 18q1 2-2 2H4q-3 0-2-2Z"/><path d="M12 9v4m0 3v.1" stroke-width="2.2"/></symbol>
 </svg>
 <main id="camera" data-state="idle">
-<header>
-  <div class="brand"><img alt="" width="33" height="33" src="./aperture.svg">Luma</div>
-  <button id="source" class="pill source" aria-haspopup="dialog" title="Choose camera">
-    <svg><use href="#cam"/></svg><span id="sourceLabel">Camera 2 · Back</span><svg class="small"><use href="#down"/></svg>
-  </button>
-  <div class="tools">
-    <button id="torch" class="icon" aria-label="Turn on flashlight" aria-pressed="false" title="Flashlight"><svg><use href="#nobolt"/></svg></button>
-    <button id="imageQR" hidden aria-label="Scan QR from an image" title="Scan QR from an image"><svg><use href="#album"/></svg>From image</button>
-    <button id="delay" class="icon" aria-label="Self-timer" aria-haspopup="dialog" title="Self-timer"><svg><use href="#timer"/></svg><span id="seconds"></span></button>
-    <button id="gridBtn" class="icon" aria-label="Grid lines" aria-pressed="false" title="Grid lines"><svg><use href="#grid"/></svg></button>
-    <i></i>
-    <button id="prefs" class="icon" aria-label="Settings" aria-haspopup="dialog" title="Settings"><svg><use href="#gear"/></svg></button>
-  </div>
-</header>
-<section id="stage" aria-label="Viewfinder">
-  <div class="scene"></div>
-  <div id="frame">
-    <video id="feed" aria-hidden="true" autoplay muted playsinline disablepictureinpicture></video>
-    <div id="guides" hidden></div>
-    <div id="qrGuide" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></div>
-  </div>
-  <div class="marks" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-  <div id="message" aria-live="polite">
-    <div id="spinner" hidden></div>
-    <h1 id="title">Camera is off</h1>
-    <p id="details">Photos and videos stay on your device.</p>
-    <div class="actions">
-      <button class="pill primary" id="enable"><svg><use href="#cam"/></svg><span>Enable camera</span></button>
-      <button class="pill subtle" id="recover" hidden>Choose camera</button>
+  <div class="scene" aria-hidden="true"></div>
+  <header>
+    <div class="brand"><img alt="" width="30" height="30" src="./aperture.svg">Luma</div>
+    <button id="powerBtn" class="icon" aria-label="Turn camera off" title="Turn camera off" hidden><svg><use href="#power"/></svg></button>
+    <div id="liveLens"></div>
+    <div class="tools">
+      <div id="librarySlot"></div>
+      <button id="helpBtn" class="icon" aria-label="Camera help" title="Camera help" aria-haspopup="dialog"><svg><use href="#help"/></svg></button>
+      <button id="imageQR" hidden aria-label="Scan QR from an image" title="Scan QR from an image"><svg><use href="#scanImage"/></svg>From image</button>
+      <button id="torch" class="icon" aria-label="Turn on flashlight" aria-pressed="false" title="Flashlight"><svg><use href="#nobolt"/></svg></button>
+      <button id="delay" class="icon" aria-label="Self-timer" aria-haspopup="dialog" title="Self-timer"><svg><use href="#timer"/></svg><span id="seconds"></span></button>
+      <button id="prefs" class="icon" aria-label="Settings" aria-haspopup="dialog" title="Settings"><svg><use href="#gear"/></svg></button>
     </div>
-  </div>
-  <div id="qrHint" role="status" hidden>Center a QR code</div>
-  <div id="count" hidden></div>
-  <div class="overlay">
-    <button id="powerBtn" class="icon glass" aria-label="Turn camera off" title="Turn camera off" hidden><svg><use href="#power"/></svg></button>
+  </header>
+  <section id="stage" aria-label="Viewfinder">
+    <div id="frame">
+      <video id="feed" aria-hidden="true" autoplay muted playsinline disablepictureinpicture></video>
+      <div id="guides" hidden></div>
+      <div id="qrGuide" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></div>
+    </div>
+    <div class="marks" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div id="count" hidden></div>
     <span class="recordTime glass" id="clock" hidden><b></b><span>00:00</span></span>
-    <div class="zooms glass" id="zooms" role="group" aria-label="Zoom">
-      <button data-factor="1" aria-pressed="true">1×</button><button data-factor="2" aria-pressed="false">2×</button><button data-factor="3" aria-pressed="false">3×</button>
+    <div id="qrHint" role="status" hidden>Center a QR code</div>
+    <div class="overlay">
+      <div class="leftTool">
+        <button id="gridBtn" class="icon glass" aria-label="Grid lines" aria-pressed="false" title="Grid lines"><svg><use href="#grid"/></svg></button>
+        <button id="sound" class="icon glass" aria-label="Record sound" aria-pressed="false" title="Record sound" hidden><svg><use href="#mute"/></svg></button>
+      </div>
+      <div class="zooms glass" id="zooms" role="group" aria-label="Zoom">
+        <button data-factor="1" aria-pressed="true">1×</button><button data-factor="2" aria-pressed="false">2×</button><button data-factor="3" aria-pressed="false">3×</button>
+      </div>
+      <button id="quickPin" class="icon glass" aria-pressed="false" aria-label="Remember current camera" title="Remember current camera"><svg><use href="#bookmark"/></svg></button>
     </div>
-    <button id="sound" class="icon glass" aria-label="Record sound" aria-pressed="false" title="Record sound" hidden><svg><use href="#mute"/></svg></button>
-  </div>
-  <div class="flash" hidden></div>
-</section>
-<footer>
-  <div class="modes" role="group" aria-label="Capture mode">
-    <button data-mode="photo" aria-pressed="true">Photo</button>
-    <button data-mode="video" aria-pressed="false">Video</button>
-    <button data-mode="qr" aria-pressed="false" aria-label="Scan QR code">Scan</button>
-  </div>
-  <div class="controls">
-    <button class="icon" id="gallery" title="Session gallery" aria-label="Open gallery" aria-haspopup="dialog"><svg><use href="#album"/></svg><span id="thumb"></span></button>
-    <button id="shutter" aria-label="Take photo" title="Take photo"><span><svg aria-hidden="true"><use href="#qricon"/></svg></span></button>
-    <button class="icon" id="switchBtn" title="Choose camera" aria-label="Choose camera"><svg><use href="#lens"/></svg></button>
-  </div>
-  <button class="icon utility help" id="helpBtn" title="Camera help" aria-haspopup="dialog" aria-label="Camera help"><svg><use href="#help"/></svg></button>
-  <button class="icon utility" id="full" hidden title="Full screen" aria-label="Full screen"><svg><use href="#expand"/></svg></button>
-</footer>
+    <div class="flash" hidden></div>
+  </section>
+  <footer>
+    <div id="message" aria-live="polite">
+      <div class="eyebrow"><div id="spinner" hidden></div><h1 id="title">Camera off</h1></div>
+      <div id="startLens">
+        <button id="source" aria-haspopup="dialog" title="Choose camera">
+          <span id="sourceLabel">Camera 2 · Back</span><svg class="sourceArrow"><use href="#down"/></svg>
+        </button>
+      </div>
+      <p id="details"></p>
+    </div>
+    <div class="modes" role="group" aria-label="Capture mode">
+      <button data-mode="photo" aria-pressed="true"><svg><use href="#cam"/></svg>Photo</button>
+      <button data-mode="video" aria-pressed="false"><svg><use href="#movie"/></svg>Video</button>
+      <button data-mode="qr" aria-pressed="false" aria-label="Scan QR code"><svg><use href="#qricon"/></svg>Scan</button>
+    </div>
+    <div class="actions">
+      <button class="pill primary" id="enable"><svg><use href="#cam"/></svg><span>Open camera</span></button>
+      <button class="pill subtle" id="recover"><svg><use href="#find"/></svg><span>Find working camera</span></button>
+    </div>
+    <div class="controls">
+      <div id="thumbSlot">
+        <button class="icon" id="gallery" title="Session gallery" aria-label="Open gallery" aria-haspopup="dialog">
+          <svg><use href="#album"/></svg><span id="thumb"></span><span id="unsaved" hidden></span>
+        </button>
+      </div>
+      <button id="shutter" aria-label="Take photo" title="Take photo"><span><svg aria-hidden="true"><use href="#pauseBars"/></svg></span></button>
+      <button class="icon" id="switchBtn" title="Choose camera" aria-label="Choose camera" aria-haspopup="dialog"><svg><use href="#lenses"/></svg></button>
+    </div>
+  </footer>
 </main>
 <dialog id="panel" aria-labelledby="panelTitle">
-  <div class="top"><h2 id="panelTitle"></h2><button class="icon close" id="closeBtn" aria-label="Close"><svg><use href="#x"/></svg></button></div>
+  <div class="top">
+    <button class="icon" id="backBtn" hidden aria-label="Back"><svg><use href="#backArrow"/></svg></button>
+    <h2 id="panelTitle"></h2>
+    <button class="icon close" id="closeBtn" aria-label="Close"><svg><use href="#x"/></svg></button>
+  </div>
   <div id="content"></div>
 </dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>

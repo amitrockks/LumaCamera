@@ -112,8 +112,7 @@ public final class MainActivity extends Activity {
             web.loadDataWithBaseURL(ORIGIN,localPage(),"text/html",null,ORIGIN);
         } catch(Exception failure) {
             frame.removeAllViews();
-            Button btn=new Button(this);
-            btn.setText("Open Android photo mode");
+            Button btn=LumaViews.button(this,"Open Android photo mode",true);
             btn.setOnClickListener(v -> direct());
             frame.addView(btn,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
         }

@@ -48,13 +48,6 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
     private Runnable timeout;
 
     private int px(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
-    private Button button(String text,int color,int bg) {
-        Button b=new Button(this);b.setText(text);b.setTextColor(color);
-        b.setAllCaps(false); b.setTextSize(15); b.setMinWidth(0);b.setMinimumWidth(0);
-        b.setPadding(px(11),0,px(11),0);
-        GradientDrawable shape=new GradientDrawable();shape.setColor(bg);shape.setCornerRadius(px(26));
-        b.setBackground(shape); return b;
-    }
     @Override protected void onCreate(Bundle b){
         super.onCreate(b);
         photoRequest=PhotoRequest.internal(getIntent());
@@ -65,19 +58,20 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
         if(request==null)request=CameraPlan.REAR_SCAN;
         LinearLayout shell=new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);shell.setGravity(Gravity.CENTER_HORIZONTAL);
-        shell.setBackgroundColor(0xff090a0c);
+        shell.setBackgroundColor(LumaViews.BACKGROUND);
         MainActivity.fitWindow(this,shell);setContentView(shell);
         LinearLayout header=new LinearLayout(this);
-        header.setGravity(Gravity.CENTER);shell.addView(header,-1,px(72));
-        Button close=button("Back",Color.WHITE,0xff222327);close.setOnClickListener(v->finish());
-        header.addView(close,-2,px(46));
-        selector=button("Change",Color.WHITE,0xff222327);
-        LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(-2,px(46));
+        header.setGravity(Gravity.CENTER);header.setPadding(px(12),0,px(12),0);
+        shell.addView(header,-1,px(72));
+        Button close=LumaViews.button(this,"Back",false);close.setOnClickListener(v->finish());
+        header.addView(close,new LinearLayout.LayoutParams(0,px(48),.76f));
+        selector=LumaViews.button(this,"Change",false);
+        LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(0,px(48),1f);
         right.leftMargin=px(7); header.addView(selector,right);
         selector.setOnClickListener(v->choose());
-        pin=button("Remember",Color.WHITE,0xff222327);
+        pin=LumaViews.button(this,"Remember",false);
         pin.setEnabled(false);pin.setAlpha(.45f);
-        LinearLayout.LayoutParams last=new LinearLayout.LayoutParams(-2,px(46));
+        LinearLayout.LayoutParams last=new LinearLayout.LayoutParams(0,px(48),1.25f);
         last.leftMargin=px(7);header.addView(pin,last);
         pin.setOnClickListener(v->{
             if(!ready || wanted==null)return;
@@ -93,25 +87,26 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
         curtain=new View(this);curtain.setBackgroundColor(Color.BLACK);stage.addView(curtain,-1,-1);
         qrGuide=new View(this);
         GradientDrawable guide=new GradientDrawable();
-        guide.setStroke(px(3),0xffffda47);guide.setCornerRadius(px(18));guide.setColor(Color.TRANSPARENT);
+        guide.setStroke(px(3),LumaViews.ACCENT);guide.setCornerRadius(px(18));guide.setColor(Color.TRANSPARENT);
         qrGuide.setBackground(guide);qrGuide.setVisibility(View.GONE);
         stage.addView(qrGuide,new FrameLayout.LayoutParams(1,1,Gravity.CENTER));
-        status=new TextView(this);status.setTextSize(15);status.setTextColor(0xffdcdee3);
+        status=new TextView(this);status.setTextSize(15);status.setTextColor(0xffd7dbe3);
+        status.setLineSpacing(px(2),1f);
         status.setGravity(Gravity.CENTER);status.setPadding(px(12),0,px(12),0);
         shell.addView(status,-1,px(68));
-        snap=button("Save photo",0xff090a0c,0xffffda47);snap.setEnabled(false);snap.setAlpha(.45f);
+        snap=LumaViews.button(this,"Save photo",true);snap.setEnabled(false);snap.setAlpha(.45f);
         snap.setOnClickListener(v->savePhoto());
         LinearLayout actions=new LinearLayout(this);
-        actions.setGravity(Gravity.CENTER);
+        actions.setGravity(Gravity.CENTER);actions.setPadding(px(18),0,px(18),0);
         LinearLayout.LayoutParams bottom=new LinearLayout.LayoutParams(-1,px(54));bottom.bottomMargin=px(22);
         shell.addView(actions,bottom);
-        actions.addView(snap,px(137),px(52));
-        scanQr=button("Scan QR",Color.WHITE,0xff222327);
+        actions.addView(snap,new LinearLayout.LayoutParams(0,px(52),1.15f));
+        scanQr=LumaViews.button(this,"Scan QR",false);
         scanQr.setOnClickListener(v->{
             if(!ready||saving)return;
             if(scanning)stopQr();else {scanning=true;startQr();}
         });
-        LinearLayout.LayoutParams scanStyle=new LinearLayout.LayoutParams(px(123),px(52));
+        LinearLayout.LayoutParams scanStyle=new LinearLayout.LayoutParams(0,px(52),1f);
         scanStyle.leftMargin=px(10);actions.addView(scanQr,scanStyle);
         if(photoRequest!=null){
             pin.setVisibility(View.GONE);scanQr.setVisibility(View.GONE);snap.setText("Take photo");
@@ -121,12 +116,12 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
     }
     private void updatePin(){
         pin.setText(wanted!=null && wanted.key().equals(pinned)?"Forget":"Remember");
-        pin.setTextColor(wanted!=null && wanted.key().equals(pinned)?0xffffda47:Color.WHITE);
+        pin.setTextColor(wanted!=null && wanted.key().equals(pinned)?LumaViews.ACCENT:Color.WHITE);
         pin.setEnabled(ready);pin.setAlpha(ready?1f:.45f);
         snap.setEnabled(ready&&!saving&&!scanning);snap.setAlpha(snap.isEnabled()?1f:.45f);
         scanQr.setEnabled(ready&&!saving);scanQr.setAlpha(scanQr.isEnabled()?1f:.45f);
         scanQr.setText(scanning?"Stop scan":"Scan QR");
-        scanQr.setTextColor(scanning?0xffffda47:Color.WHITE);
+        scanQr.setTextColor(scanning?LumaViews.ACCENT:Color.WHITE);
     }
     private void readList(boolean showChooser){
         final int stamp=++inventory;
@@ -294,7 +289,7 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
     private void stopQr(){
         scanning=false;qrReader.cancel();ui.removeCallbacks(sample);
         qrGuide.setVisibility(View.GONE);updatePin();
-        if(ready)status.setText(wanted.title()+"  ·  Saves the preview frame");
+        if(ready)status.setText(wanted.title()+(photoRequest==null?"  ·  Saves the preview frame":"  ·  Review before sending"));
     }
     private void sampleQr(){
         if(!scanning||!resumed||!ready||choosing||!texture.isAvailable())return;
@@ -378,7 +373,7 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
             opening=false;ready=true;curtain.setVisibility(View.GONE);
             remaining.clear();restore=null;searching=false;
             results.put(wanted.key(),"Preview");
-            status.setText(wanted.title()+"  ·  Saves the preview frame");
+            status.setText(wanted.title()+(photoRequest==null?"  ·  Saves the preview frame":"  ·  Review before sending"));
             if(scanning)startQr();
             updatePin();
         }

@@ -80,7 +80,7 @@ test('stalled input is released',async()=>{
 test('session save sends a non-aligned binary clip over the bridge in ordered, bounded base64 chunks',async()=>{
   const expected=require('node:crypto').randomBytes(1024*1024+109);
   const s={blob:new Blob([expected],{type:'video/mp4'}),video:true,downloaded:false};
-  const parts=[],els={save:{lastElementChild:{}},share:{lastElementChild:{}},reminder:{}};
+  const parts=[];
   class Reader{
     async readAsDataURL(b){this.result='data:;base64,'+Buffer.from(await b.arrayBuffer()).toString('base64');this.onload();}
   }
@@ -90,11 +90,30 @@ test('session save sends a non-aligned binary clip over the bridge in ordered, b
     finish:()=>true,savedKey:()=>'first',abort:()=>assert.fail('abort')
   };
   const save=script.slice(script.indexOf('async function transfer('),script.indexOf('function setThumb('))+
-    script.slice(script.indexOf("const share=$('share');"),script.indexOf("$('discard').onclick="));
-  vm.runInNewContext(save,{s,$:key=>els[key],savingNow:false,FileReader:Reader,LumaGallery});
-  await els.save.onclick();
+    script.slice(script.indexOf('async function saveBatch('),script.indexOf('function inspect('));
+  const ctx={FileReader:Reader,LumaGallery,savedPhotos:new Set()};
+  vm.runInNewContext(save,ctx);
+  await ctx.saveBatch([s],()=>{});
   assert.ok(s.downloaded);
+  assert.equal(s.key,'first');
   assert.deepEqual(Buffer.concat(parts),expected);
+});
+test('a partial batch save can be retried without duplicating a saved photo',async()=>{
+  const batch=['image/jpeg','video/webm;codecs=vp8','image/png'].map((type,i)=>({
+    blob:new Blob([String(i)],{type}),input:'camera'+i,video:i===1,downloaded:false
+  }));
+  const calls=[];
+  const ctx={
+    async transfer(blob,type){calls.push([await blob.text(),type]);if(calls.length===2)throw Error('No space');},
+    LumaGallery:{savedKey:()=>'id'+calls.length},savedPhotos:new Set()
+  };
+  vm.runInNewContext(script.slice(script.indexOf('async function saveBatch('),script.indexOf('function inspect(')),ctx);
+  await assert.rejects(ctx.saveBatch(batch,()=>{}),/No space/);
+  assert.deepEqual(batch.map(s=>s.downloaded),[true,false,false]);
+  await ctx.saveBatch(batch,()=>{});
+  assert.deepEqual(calls,[['0','image/jpeg'],['1','video/webm'],['1','video/webm'],['2','image/png']]);
+  assert.deepEqual(batch.map(s=>s.key),['id1','id3','id4']);
+  assert.deepEqual([...ctx.savedPhotos],['camera0','camera2']);
 });
 test('local HTML and JS can be combined as a single WebView document',()=>{
   const html=fs.readFileSync(path.join(assets,'index.html'),'utf8');
