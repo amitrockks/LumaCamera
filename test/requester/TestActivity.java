@@ -46,7 +46,7 @@ public final class TestActivity extends Activity {
             i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         }
         try{startActivityForResult(i,code);}
-        catch(RuntimeException e){message.setText("Couldn’t launch Luma. Check that v1.3 beta is installed.");}
+        catch(RuntimeException e){message.setText("Couldn’t launch Luma. Check that Luma Camera 1.5 is installed.");}
     }
     @Override protected void onActivityResult(int code,int status,Intent data){
         super.onActivityResult(code,status,data);

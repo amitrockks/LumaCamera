@@ -21,7 +21,7 @@ if(requested){
 let current='preferred2', devices=[], results=new Map(), track=null, pending, micRequest;
 let state='idle',mode='photo',timer=0,torch=false,zoom=1,digital=1,changingZoom=false;
 let countdown,clock,recorder,starting=false,busy=false,stopping=false,toastTimer;
-let fault='',offerAndroid=false,settings={grid:false,review:true,sound:false,previewOnly:false,quality:'auto'};
+let fault='',offerAndroid=false,settings={grid:false,review:true,sound:true,previewOnly:false,quality:'auto'};
 const shots=[], maxBytes=160*1024*1024;
 const spaceLeft=()=>maxBytes-shots.reduce((n,s)=>n+s.blob.size,0);
 const names={preferred2:'Camera 2 · Back',environment:'Default back',user:'Default front',default:'System camera'};
@@ -204,10 +204,12 @@ function render(){
   $('guides').hidden=!settings.grid || !live;
   pressed($('gridBtn'),settings.grid);
   pressed($('torch'),torch);
-  pressed($('sound'),settings.sound);
-  setIcon('sound',settings.sound?'mic':'mute');
+  const audible=recorder?recordingSound:settings.sound;
+  $('enableSound').hidden=mode!=='video'||!live||locked||settings.sound;
+  pressed($('sound'),audible);
+  setIcon('sound',audible?'mic':'mute');
   setIcon('torch',torch?'bolt':'nobolt');
-  label($('sound'),settings.sound?'Mute video':'Record sound');
+  label($('sound'),audible?'Mute video':'Record sound');
   label($('torch'),torch?'Turn off flashlight':'Turn on flashlight');
   $('seconds').textContent=timer?timer+'s':'';
   $('delay').classList.toggle('active',!!timer);
@@ -246,7 +248,7 @@ function failed(e){
   const issues={
     Unavailable:['Preview unavailable','Try Android photo mode or update Android System WebView.'],
     PolicyError:['Camera access is blocked','Try Android photo mode from the camera menu.'],
-    NotAllowedError:['Camera permission needed','Allow Camera for Luma Beta in Android Settings, then try again.'],
+    NotAllowedError:['Camera permission needed','Allow Camera for Luma Camera in Android Settings, then try again.'],
     SecurityError:['Camera access is blocked','Check the camera permission for Luma in Android Settings.'],
     NotFoundError:['No camera found','Check your camera permissions or choose a different input.'],
     WrongCamera:['Different camera detected','Android returned another input. Try choosing a different camera.'],
@@ -507,7 +509,7 @@ function cameras(tab='web',back=null){
         if(valid()&&$('scan').disabled)window.androidInputs(stamp,[]);
       },5500);
     }else{
-      root.innerHTML='<p class="emptyHint">Allow Camera for Luma Beta in Android Settings to list inputs.</p><button id="access" class="pill wide subtle">Try again</button>';
+      root.innerHTML='<p class="emptyHint">Allow Camera for Luma Camera in Android Settings to list inputs.</p><button id="access" class="pill wide subtle">Try again</button>';
       $('access').onclick=()=>cameras('android',back);
     }
   });
@@ -555,6 +557,7 @@ $('delay').onclick=()=>{
   showPanel('Self-timer','<div class="timers">'+[0,3,5,10].map(v=>`<button class="pill" aria-pressed="${timer===v}" data-time="${v}">${v===0?'Off':v+'s'}</button>`).join('')+'</div>');
   all('[data-time]').forEach(b=>b.onclick=()=>{timer=+b.dataset.time;hidePanel();render();});
 };
+$('enableSound').onclick=()=>$('sound').click();
 $('sound').onclick=()=>{settings.sound=!settings.sound;savePrefs();render();toast(settings.sound?'Microphone requested when recording starts.':'Video sound off');};
 modes.forEach(b=>b.onclick=()=>{
   mode=b.dataset.mode;qrPaused=false;
@@ -588,47 +591,121 @@ swipe(stage,step=>{
 function clockText(secs){
   return [Math.floor(secs/60),secs%60].map(v=>String(v).padStart(2,'0')).join(':');
 }
+let micSerial=0,pendingMic=null,nativeSound=false,recordingSound=false;
+window.micResult=(token,ok)=>{
+  if(pendingMic?.token===token)pendingMic.done(ok);
+};
+function requestSound(signal){
+  return new Promise((resolve,reject)=>{
+    const token=++micSerial;
+    const cancel=()=>done(false);
+    const timeout=setTimeout(cancel,60000);
+    const done=ok=>{
+      clearTimeout(timeout);
+      signal.removeEventListener('abort',cancel);
+      pendingMic=null;
+      if(ok)resolve();else reject(new DOMException('Microphone access needed','NotAllowedError'));
+    };
+    pendingMic={token,done};
+    signal.addEventListener('abort',cancel,{once:true});
+    LumaAudio.request(token);
+  });
+}
+function microphoneHelp(denied,t){
+  const detail=denied?'Allow Microphone under Permissions in Luma Camera’s app settings.':
+    'Check the phone’s Microphone access switch and close apps using the mic. Then try again.';
+  showPanel(denied?'Microphone permission needed':'Microphone unavailable',
+    '<p>'+detail+'</p><button id="retryMic" class="wide pill primary">Try again</button>'+
+    (window.LumaAudio?'<button id="micSettings" class="wide pill subtle">Open app settings</button>':'')+
+    '<button id="silent" class="wide pill subtle">Record silently this time</button>');
+  if($('micSettings'))$('micSettings').onclick=()=>{hidePanel();LumaAudio.settings();};
+  $('retryMic').onclick=()=>{hidePanel();if(track===t)beginVideo();};
+  $('silent').onclick=()=>{hidePanel();if(track===t)beginVideo(false);};
+}
+function readSound(){
+  try{
+    const size=LumaAudio.stop();
+    if(!size)throw Error('Empty audio');
+    const data=new Uint8Array(size);
+    for(let pos=0;pos<size;){
+      const part=atob(LumaAudio.read());
+      if(!part.length||pos+part.length>size)throw Error('Incomplete audio');
+      for(let i=0;i<part.length;i++)data[pos++]=part.charCodeAt(i);
+    }
+    return data;
+  }finally{LumaAudio.clear();}
+}
 function endRecording(){
   if(!recorder||stopping)return;
   stopping=true;render();
   recorder.stop();
+  if(nativeSound)LumaAudio.stop();
 }
-async function beginVideo(){
-  if(!window.MediaRecorder)return toast('Video recording is unavailable. Try the browser version of Luma.');
+async function finishVideo(blob,thumb,reason,webAudio){
+  clearInterval(clock);
+  const hasAAC=nativeSound;
+  nativeSound=false;recorder=null;stopping=false;busy=true;render();
+  const warn=s=>{reason=[reason,s].filter(Boolean).join(' ');};
+  try{
+    let audio;
+    if(hasAAC){
+      try{audio=readSound();}catch{warn('This video has no sound. Check the microphone and try a longer recording.');}
+    }
+    if(!blob.size)return toast('No video was received. Try 1× zoom and Auto quality.');
+    if(!webAudio&&blob.type.startsWith('video/mp4')){
+      try{blob=await Movie.finalize(blob,audio);}
+      catch{
+        try{
+          if(!audio)throw Error();
+          blob=await Movie.finalize(blob);
+          warn('Audio could not be added. This video is silent.');
+        }catch{warn('Kept the original video stream. Playback may vary in other apps.'+(audio?' Audio could not be added.':''));}
+      }
+    }else if(!blob.type.startsWith('video/mp4')){
+      warn('This device recorded WebM. Some apps may not play it correctly.');
+    }
+    addShot(blob,thumb,reason);
+  }finally{busy=false;render();}
+}
+async function beginVideo(withSound=settings.sound){
+  if(!window.MediaRecorder)return toast('Video recording is unavailable. Update Android System WebView.');
   const t=track,z=digital;
   let mic,thumb;
   try{
     thumb=kit.thumbnail(feed,z);
-    if(settings.sound){
+    if(withSound){
       starting=true;render();
       micRequest=new AbortController();
       const signal=micRequest.signal;
-      try{mic=await kit.microphone(signal);}
-      catch{
+      try{
+        if(window.LumaAudio)await requestSound(signal);
+        if(signal.aborted||track!==t)return;
+        if(window.LumaAudio&&kit.supportsAVC()){
+          if(!LumaAudio.start())throw Error('Microphone busy');
+          nativeSound=true;
+        }else mic=await kit.microphone(signal);
+      }catch(e){
         if(signal.aborted)return;
         starting=false;micRequest=null;render();
-        showPanel('Microphone unavailable',`<p>Allow the microphone in Android Settings or record this video without sound.</p><button id="silent" class="wide pill primary">Record silently</button>`);
-        $('silent').onclick=()=>{settings.sound=false;savePrefs();hidePanel();render();if(track===t)beginVideo();};
+        microphoneHelp(e.name==='NotAllowedError',t);
         return;
       }
       if(signal.aborted||track!==t){kit.stop(mic);return;}
       micRequest=null;starting=false;
     }
     const startTime=Date.now();
-    recorder=kit.record(feed,t,z,mic,(blob,reason)=>{
-      clearInterval(clock);
-      recorder=null;stopping=false;
-      render();
-      if(blob.size) addShot(blob,thumb,reason);
-      else toast('No video was received. Try 1× zoom and Auto quality.');
-    },spaceLeft());
-    $('clock').lastElementChild.textContent='00:00';
-    clock=setInterval(()=>{
-      $('clock').lastElementChild.textContent=clockText(Math.floor((Date.now()-startTime)/1000));
-    },250);
+    recordingSound=withSound;
+    recorder=kit.record(feed,t,z,mic,(blob,reason)=>finishVideo(blob,thumb,reason,!!mic),
+      spaceLeft()*(nativeSound ? .94 : 1),nativeSound);
+    const tick=()=>{
+      $('clock').lastElementChild.textContent=clockText(Math.floor((Date.now()-startTime)/1000))+
+        (withSound?' · Mic on':' · Sound off');
+    };
+    tick();clock=setInterval(tick,250);
     render();
   }catch{
     starting=false;
+    if(nativeSound){LumaAudio.clear();nativeSound=false;}
     kit.stop(mic);
     toast('Couldn’t record this preview. Try 1× zoom or a different camera.');
     render();
@@ -762,7 +839,7 @@ function gallery(i=0){
     const w=s.video?preview.videoWidth:preview.naturalWidth;
     const h=s.video?preview.videoHeight:preview.naturalHeight;
     const size=s.blob.size>1e6?(s.blob.size/1e6).toFixed(1)+' MB':Math.ceil(s.blob.size/1000)+' KB';
-    stats.textContent=[s.usedPreview?'Preview':s.name.split('.').pop().toUpperCase(),w&&h?w+' × '+h:'',size].filter(Boolean).join(' · ');
+    stats.textContent=[s.usedPreview?'Preview':s.name.split('.').pop().toUpperCase(),w&&h?w+' × '+h:'',s.video&&Number.isFinite(preview.duration)?clockText(Math.round(preview.duration)):'',size].filter(Boolean).join(' · ');
   }
   preview.onload=preview.onloadedmetadata=dimensions;dimensions();
   preview.onerror=()=>{stats.textContent='Preview unavailable. Check the saved file.';};
@@ -865,7 +942,7 @@ function prefs(){
       <button class="row" id="direct">${icon('cam')}<span class="text">Android photo mode<small>Try additional lenses.</small></span>${icon('next')}</button>
     </div>
     ${track?`<button class="pill wide subtle" id="offRow">${icon('power')}Turn camera off</button>`:''}
-    <small class="about">Luma Camera · v1.4 beta</small>`,'settings');
+    <small class="about">Luma Camera · v1.5</small>`,'settings');
   all('[data-option]').forEach(box=>box.onchange=()=>{settings[box.dataset.option]=box.checked;savePrefs();render();});
   if($('prefer'))$('prefer').onclick=()=>{
     if(isSaved||!deviceId)forget();else remember();
@@ -890,7 +967,7 @@ function help(back=null){
     <button class="pill subtle wide" id="direct">${icon('cam')}Android photo mode</button>
     <h3>Common questions</h3>
     <div class="group">
-      ${topic('Why won’t the camera open?','Close other camera apps and browser tabs. In Android Settings, open Apps, then Luma Beta, Permissions and allow Camera. If access is already on, try Android photo mode.',!!fault)}
+      ${topic('Why won’t the camera open?','Close other camera apps and browser tabs. In Android Settings, open Apps, then Luma Camera, Permissions and allow Camera. If access is already on, try Android photo mode.',!!fault)}
       ${topic('How do I find a working camera?','Tap Find working camera to try rear cameras. To include other lenses, tap the camera name, turn on Include front &amp; other cameras, then run the search. The search detects frames but can stop at a black or frozen picture. Try another lens if it does.',!fault)}
       ${topic('How do I keep my camera choice?','Check a saved photo, then tap the bookmark on the live preview. A yellow bookmark means Luma will try that camera first. Tap it again to forget it. In Android photo, tap Remember and go Back.')}
       ${topic('Why is my saved photo black?','If the preview moves but photos look black, turn on Use preview for photos in Settings. Photos will match the preview resolution.')}
@@ -899,13 +976,13 @@ function help(back=null){
       ${topic('How does video work?','Tap Video, then the red shutter. Use the microphone button to enable sound before recording. Leaving Luma stops recording. If a recording fails, try 1× zoom and Auto quality.')}
       ${topic('How do I scan a QR code?','Tap Scan to open the scanner. Fit the entire QR code inside the corners. Tap the image button at the top for a screenshot. The offline scanner uses ZXing Core 3.5.4. Links and payment requests only open when you choose.')}
     </div>
-    <small class="about">Luma Camera · v1.4 beta · Works offline</small>`,'helpPanel',back);
+    <small class="about">Luma Camera · v1.5 · Works offline</small>`,'helpPanel',back);
   $('tryInput').onclick=()=>cameras('web',()=>help(back));
   $('direct').onclick=()=>cameras('android',()=>help(back));
 }
 $('helpBtn').onclick=()=>help();
 window.handlePhoneBack=()=>{
-  if(savingNow)return 'handled';
+  if(savingNow||busy)return 'handled';
   if(panel.open){goBack();return 'handled';}
   if(recorder){endRecording();return 'handled';}
   if(countdown||starting){cancelDelay();return 'handled';}

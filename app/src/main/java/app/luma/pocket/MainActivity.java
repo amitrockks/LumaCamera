@@ -33,7 +33,9 @@ public final class MainActivity extends Activity {
     private Uri pendingImage;
     private PermissionRequest audioRequest;
     private boolean askingCamera;
-    private boolean foreground;
+    private volatile boolean foreground;
+    private final Soundtrack sound=new Soundtrack();
+    private int micToken;
     private String route=CameraPlan.REAR_SCAN, pinned="";
 
     static void fitWindow(Activity activity, View root) {
@@ -104,7 +106,10 @@ public final class MainActivity extends Activity {
                     if (audioRequest==request) audioRequest=null;
                 }
             });
-            if(request==null)web.addJavascriptInterface(gallery,"LumaGallery");
+            if(request==null){
+                web.addJavascriptInterface(gallery,"LumaGallery");
+                web.addJavascriptInterface(new Audio(),"LumaAudio");
+            }
             else web.addJavascriptInterface(new CaptureBridge(bytes->runOnUiThread(()->{
                 if(foreground && web!=null)request.review(this,inventory,bytes);
             })),"LumaCapture");
@@ -143,10 +148,42 @@ public final class MainActivity extends Activity {
             .replace("dusk.webp",data("dusk.webp","image/webp"));
         return text("index.html").replace("./aperture.svg",data("aperture.svg","image/svg+xml"))
             .replace("<!--STYLE-->","<style>"+css+"</style>")
-            .replace("<!--CODE-->","<script>"+text("media.js")+"\n"+text("app.js")+"</script>");
+            .replace("<!--CODE-->","<script>"+text("media.js")+"\n"+text("movie.js")+"\n"+text("app.js")+"</script>");
     }
 
     private boolean allowed(String p){return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
+    public final class Audio {
+        @JavascriptInterface public void request(int token){
+            runOnUiThread(()->{
+                if(web==null||!foreground||token<=0)return;
+                if(allowed(Manifest.permission.RECORD_AUDIO))answerMic(token,true);
+                else if(micToken!=0||audioRequest!=null)answerMic(token,false);
+                else{
+                    micToken=token;
+                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},AUDIO);
+                }
+            });
+        }
+        @JavascriptInterface public boolean start(){
+            synchronized(sound){
+                return foreground&&allowed(Manifest.permission.RECORD_AUDIO)&&sound.start(getCacheDir());
+            }
+        }
+        @JavascriptInterface public int stop(){return sound.rewind();}
+        @JavascriptInterface public String read(){return sound.read();}
+        @JavascriptInterface public void clear(){sound.clear();}
+        @JavascriptInterface public void settings(){
+            runOnUiThread(()->{
+                if(!foreground)return;
+                try{startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package",getPackageName(),null)));}
+                catch(ActivityNotFoundException ignored){}
+            });
+        }
+    }
+    private void answerMic(int token,boolean granted){
+        if(web!=null)web.evaluateJavascript("window.micResult("+token+","+granted+")",null);
+    }
     public final class Phone {
         @JavascriptInterface public void cancelCapture(){
             runOnUiThread(()->{if(request!=null&&!request.writing())finish();});
@@ -270,7 +307,11 @@ public final class MainActivity extends Activity {
         if (code==VIDEO) answerCamera();
         if (code==DIRECT) {
             if(allowed(Manifest.permission.CAMERA))direct();
-            else Toast.makeText(this,"Allow Camera in Android settings for Luma Beta.",Toast.LENGTH_LONG).show();
+            else Toast.makeText(this,"Allow Camera in Android settings for Luma Camera.",Toast.LENGTH_LONG).show();
+        }
+        if(code==AUDIO && micToken!=0){
+            int token=micToken;micToken=0;
+            answerMic(token,allowed(Manifest.permission.RECORD_AUDIO));
         }
         if(code==AUDIO && audioRequest!=null){
             PermissionRequest req=audioRequest;audioRequest=null;
@@ -282,6 +323,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStart(){super.onStart();foreground=true;if(web!=null)web.onResume();}
     @Override protected void onStop(){
         foreground=false;
+        sound.stop();
         qr.cancel();
         if(qrReview!=null)qrReview.dismiss();
         if(web!=null) {
@@ -304,10 +346,12 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy(){
         if(web!=null) {
             web.removeJavascriptInterface("LumaGallery");
+            web.removeJavascriptInterface("LumaAudio");
             web.removeJavascriptInterface("LumaCapture");
             web.removeJavascriptInterface("LumaPhone");
             web.destroy(); web=null;
         }
+        sound.clear();
         if(request!=null)request.close();
         qr.close();
         inventory.shutdownNow();

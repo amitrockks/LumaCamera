@@ -12,7 +12,7 @@ const css=load('style.css')
  .replaceAll('dusk.webp',data('dusk.webp','image/webp'));
 const body=load('index.html').replace('./aperture.svg',data('aperture.svg','image/svg+xml'))
  .replace('<!--STYLE-->','<style>'+css+'</style>')
- .replace('<!--CODE-->',()=>'<script>'+load('media.js')+'\n'+load('app.js')+'</script>');
+ .replace('<!--CODE-->',()=>'<script>'+load('media.js')+'\n'+load('movie.js')+'\n'+load('app.js')+'</script>');
 (async()=>{
  const exec=process.env.CHROME_BIN;
  const browser=await chromium.launch({headless:true,...exec?{executablePath:exec}:{}});
@@ -49,10 +49,22 @@ const body=load('index.html').replace('./aperture.svg',data('aperture.svg','imag
        {label:'Front 1',id:'c1:1',side:'user',hint:'Android camera · 3.2 mm'}]),20);},
      openPhoto(k,v,scan){window.lastNativeScan=scan;window.calls.push([k,v]);}
    };
+   window.micDenied=true;window.micStarts=0;
+   window.LumaAudio={
+     request(token){setTimeout(()=>window.micResult(token,!window.micDenied),20);},
+     start(){window.micStarts++;this.time=performance.now();this.payload=null;return true;},
+     stop(){
+       // Mono 48 kHz AAC-LC silence in ADTS frames.
+       const frame=String.fromCharCode(255,241,76,64,1,127,252,1,24,32,7);
+       this.payload??=frame.repeat(Math.ceil((performance.now()-this.time)*48/1024));
+       return this.payload.length;
+     },
+     read(){return btoa(this.payload);},clear(){this.payload=null;},settings(){}
+   };
    window.LumaGallery={
       savedKey(){return 'key-'+this.size;},forgetKey(){},
-      begin(m,n){this.mime=m;this.size=n;this.bytes=0;return true;},
-      append(s){this.bytes+=atob(s).length;return true;},
+      begin(m,n){this.mime=m;this.size=n;this.bytes=0;this.chunks=[];return true;},
+      append(s){this.chunks.push(s);this.bytes+=atob(s).length;return true;},
       finish(){return this.bytes===this.size&&this.bytes>100;},abort(){}
    };
    if(location.search==='?request'){
@@ -118,10 +130,31 @@ const body=load('index.html').replace('./aperture.svg',data('aperture.svg','imag
   await p.reload();await p.evaluate(()=>window.fail=[]);await tap('#enable');await active('selfie');
   assert.deepEqual(await p.evaluate(()=>trials),['selfie']);
   await tap('#switchBtn');await tap('#scan');await active('working');
-  await tap('[data-mode="video"]');await tap('#shutter');await p.waitForTimeout(1400);await tap('#shutter');
+  await tap('[data-mode="video"]');
+  await tap('#sound');await p.waitForSelector('#enableSound');await tap('#enableSound');
+  await tap('#shutter');await p.waitForSelector('#micSettings');
+  assert.equal(await p.evaluate(()=>micStarts),0);
+  await tap('#silent');await p.waitForTimeout(1550);await tap('#shutter');
+  await p.waitForSelector('#save');await tap('#save');
+  await p.waitForFunction(()=>document.querySelector('#save span').textContent==='Saved');
+  const savedVideo=async name=>{
+    const parts=await p.evaluate(()=>LumaGallery.chunks);
+    const clip=Buffer.concat(parts.map(c=>Buffer.from(c,'base64')));
+    assert.ok(clip.includes(Buffer.from('moov'))&&!clip.includes(Buffer.from('moof')));
+    assert.equal(clip.includes(Buffer.from('mp4a')),name==='sound');
+    if(process.env.SHOTS)fs.writeFileSync(path.join(process.env.SHOTS,name+'.mp4'),clip);
+  };
+  await savedVideo('silent');
+  await tap('#closeBtn');await p.evaluate(()=>window.micDenied=false);
+  await tap('#shutter');await p.waitForSelector('#clock');await p.waitForTimeout(6500);await tap('#shutter');
   await p.waitForSelector('#save',{timeout:5000});await tap('#save');
   await p.waitForFunction(()=>document.querySelector('#save span').textContent==='Saved',null,{timeout:5000});
-  assert.match(await p.evaluate(()=>LumaGallery.mime),/^video/);
+  assert.equal(await p.evaluate(()=>LumaGallery.mime),'video/mp4');
+  assert.equal(await p.evaluate(()=>micStarts),1);
+  await savedVideo('sound');
+  await p.waitForFunction(()=>document.querySelector('#review').duration>6);
+  await tap('#share');assert.equal(await p.evaluate(()=>shared.at(-1)),await p.evaluate(()=>LumaGallery.savedKey()));
+  console.log('PASS: microphone denial, one-time silent capture, audio retry, indexed MP4 over six seconds and sharing.');
   await tap('#closeBtn');await tap('#powerBtn');
   await p.evaluate(()=>window.denied=true);await tap('#enable');await p.waitForSelector('main[data-state="error"]');
   await shot('denied');await tap('#recover');await p.waitForSelector('.helpPanel');

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>v1.4 beta</strong> · Android 10+ · Works offline
+  <strong>v1.5</strong> · Android 10+ · Works offline
 </p>
 
 <p align="center">
@@ -28,11 +28,9 @@ That observation led to Luma. It lets you choose which camera to open first and 
 
 Luma can only use cameras the phone makes available. It cannot repair hardware or change which camera another app opens.
 
-![Luma launch screen, camera chooser and live controls with a simulated feed](docs/Luma-Camera-1.4-Preview.png)
-
 ## Take your first photo
 
-Install the [Android build](#build-from-source) and open **Luma Beta**. Close other apps or browser tabs that may be using the camera.
+Install the [Android build](#build-from-source) and open **Luma Camera**. Close other apps or browser tabs that may be using the camera.
 
 1. Tap **Open camera** to try the camera shown on the home screen. If you don’t know which one works, tap **Find working camera**. Allow camera access when prompted.
 2. Point the camera at a page of printed text. Press the shutter, then tap **Save to gallery**.
@@ -53,6 +51,16 @@ In **Photo & video**, tap a mode or swipe across the live preview to move betwee
 - Tap **Save to gallery** for one item or **Save all** for the remaining items. If a save stops, check your available storage and retry. Luma skips items saved earlier in the session.
 - Removing a capture from the session frees space. Any copy saved to your phone stays there.
 
+## Record and share a video
+
+Select **Video** and open the camera. Sound starts enabled on a fresh installation. Updates preserve your previous preference. If you see **Sound off**, tap it before recording and allow microphone access when asked. The timer shows whether sound was requested for the current clip.
+
+On devices with H.264 recording support, Luma records AAC audio through Android and combines it with video from the selected camera. It builds a seekable MP4 before preview, save or share. Temporary audio stays private and is discarded after processing. Older WebViews may use a different recording format. Check any warning in the review screen.
+
+If permission was denied, tap **Open app settings → Permissions → Microphone**. Also check the phone’s microphone privacy switch. **Record silently this time** applies to a single recording.
+
+To check compatibility, record ten seconds while counting aloud. Play the last few seconds in the session gallery, then use **Save & share** and check the duration and sound in the receiving app.
+
 ## Use Luma with other apps
 
 **Start in Luma.** In Photo & video, take a photo or record a clip. Open the thumbnail and tap **Save & share**. Pick a destination in the Android share sheet. The file stays in DCIM/Luma even if you cancel sharing. Tap **Share** to send a saved item again without creating a duplicate. In Android photo, share the saved file from your phone’s gallery.
@@ -69,7 +77,7 @@ In **Photo & video**, tap a mode or swipe across the live preview to move betwee
 
 ### Try a request on your phone
 
-Install the beta, then install the optional **Luma Request Test** app built with `bash test/requester/build.sh`. The helper has a separate package and test key. It requests no camera, storage or network permissions.
+Install Luma Camera, then install the optional **Luma Request Test** app built with `bash test/requester/build.sh`. The helper has a separate package and test key. It requests no camera, storage or network permissions.
 
 1. Tap **Request photo** in the helper. In Luma, enable a camera and take a picture. Confirm only if the package is `app.luma.requesttest`. Check that the photo appears in the helper. It deletes its temporary JPEG after loading.
 2. Repeat with **Retake** and try cancelling via X. A cancelled request should return no image.
@@ -92,7 +100,7 @@ To try the scanner without opening a website or payment app, display the [sample
 
 | Mode | When to use it | What it saves |
 | --- | --- | --- |
-| **Photo & video** | Start here. Uses [WebView camera access](app/src/main/assets/media.js), the same approach a website uses. | Photos and videos. Sound is off by default. |
+| **Photo & video** | Start here. Uses [WebView camera access](app/src/main/assets/media.js), the same approach a website uses. | Photos and videos. Use the mic button to toggle sound. |
 | **Android photo** | Try this if a camera is missing or the first mode cannot start a preview. Uses [Android’s Camera2 API](app/src/main/java/app/luma/pocket/DirectCamera.java) directly. | A JPEG from the portrait preview, saved directly to the gallery. |
 
 With no saved preference, **Open camera** looks for the rear camera labeled **Camera 2** first, then tries the default rear input. Camera numbers vary across phones and can differ between modes.
@@ -120,7 +128,7 @@ The app loads its interface from bundled files. [Gallery.java](app/src/main/java
 
 ## Build from source
 
-The app installs as **Luma Beta** (`app.luma.pocket.beta`). It can coexist with the original Luma Camera app. A build signed with the same key as v1.3 beta updates that installation in place.
+The app installs as **Luma Camera** (`app.luma.pocket.beta`). The application ID is unchanged so a build signed with the existing key updates v1.4 in place.
 
 ### Android Studio
 
@@ -135,7 +143,7 @@ export ANDROID_SDK_ROOT="$HOME/Library/Android/sdk"
 bash build.sh
 ```
 
-The script signs the APK, verifies alignment and signature, and writes `build/Luma-Camera-1.4-beta.apk`. On first use, it creates a signing key at `~/.android/luma-local.p12`. Keep the key private and backed up. Updating an existing installation requires the same signing key.
+The script signs the APK, verifies alignment and signature, and writes `build/Luma-Camera-1.5.apk`. On first use, it creates a signing key at `~/.android/luma-local.p12`. Keep the key private and backed up. Updating an existing installation requires the same signing key.
 
 ## Testing
 
@@ -145,7 +153,7 @@ Run the camera selection, media saving, native routing, and QR decoding tests wi
 bash test/run.sh
 ```
 
-The optional [interface test](test/ui.cjs) uses Playwright and Chromium with simulated camera streams. It exercises search, camera selection, bookmarks, swipes, timers, gallery saves, interrupted saves, sharing and external photo requests. It also passes an image from a simulated preview through the Java QR decoder. Run `bash test/ui.sh` with both installed. Set `CHROME_BIN` to use an existing Chromium executable.
+The optional [interface test](test/ui.cjs) uses Playwright and Chromium with simulated camera streams. It exercises search, camera selection, bookmarks, swipes, timers, simulated microphone denial and retry, MP4 indexing, gallery saves, interrupted saves, sharing and external photo requests. It also passes an image from a simulated preview through the Java QR decoder. Run `bash test/ui.sh` with both installed. Set `CHROME_BIN` to use an existing Chromium executable.
 
 **Testing on a phone?** Include the model, Android version, Luma version, mode, and exact camera label in your report. Record three results separately — whether the preview moved, whether the saved file was readable, and whether the same camera worked after relaunch. A description is enough. Please leave out personal photos and device identifiers.
 

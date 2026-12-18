@@ -109,6 +109,7 @@ main:not([data-state=live]) .modes button[aria-pressed=true]{color:var(--accent)
 .zooms button{width:44px;height:44px;border-radius:50%;font-size:.94rem;font-weight:700;font-variant-numeric:tabular-nums}
 .zooms button[aria-pressed=true]{background:#ffffff27;color:var(--accent)}
 #quickPin[aria-pressed=true] svg{fill:var(--accent)}
+#enableSound{position:absolute;top:12px;min-height:44px;padding:0 15px;font-size:.88rem;font-weight:700}
 #clock{position:absolute;top:14px;gap:8px;justify-content:center;background:#180e10cf;padding:8px 14px;letter-spacing:.05em;font-size:.91rem;font-weight:700;font-variant-numeric:tabular-nums}
 #clock b{width:9px;height:9px;border-radius:50%;background:#ff534e}
 .recording #liveLens{margin-left:12px}

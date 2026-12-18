@@ -6,7 +6,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
-    <application android:label="Luma Beta" android:icon="@drawable/ic_camera"
+    <application android:label="Luma Camera" android:icon="@drawable/ic_camera"
         android:enableOnBackInvokedCallback="false" android:allowBackup="false" android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.NoActionBar" android:hardwareAccelerated="true">
         <activity android:name="app.luma.pocket.DirectCamera" android:exported="false" android:screenOrientation="portrait" />

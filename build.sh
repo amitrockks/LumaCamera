@@ -14,7 +14,7 @@ mkdir -p "$temp/classes" "$temp/dex"
 main=app/src/main
 "$tools/aapt2" compile --dir "$main/res" -o "$temp/res.zip"
 sed 's/<manifest /<manifest package="app.luma.pocket.beta" /' "$main/AndroidManifest.xml" > "$temp/AndroidManifest.xml"
-"$tools/aapt2" link -o "$temp/base.apk" --manifest "$temp/AndroidManifest.xml" --min-sdk-version 29 --target-sdk-version 35 --version-code 5 --version-name 1.4-beta -I "$platform" -A "$main/assets" "$temp/res.zip"
+"$tools/aapt2" link -o "$temp/base.apk" --manifest "$temp/AndroidManifest.xml" --min-sdk-version 29 --target-sdk-version 35 --version-code 6 --version-name 1.5 -I "$platform" -A "$main/assets" "$temp/res.zip"
 java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -Xlint:-options -source 8 -target 8 -bootclasspath "$tools/core-lambda-stubs.jar:$platform" -classpath "$PWD/app/libs/core-3.5.4.jar" -d "$temp/classes" "$main"/java/app/luma/pocket/*.java
 (cd "$temp/classes"; zip -qr "$temp/classes.jar" .)
 "$tools/d8" --release --min-api 29 --lib "$platform" --output "$temp/dex" "$temp/classes.jar" "$PWD/app/libs/core-3.5.4.jar"
@@ -27,7 +27,7 @@ if [ ! -f "$keystore" ]; then
 fi
 sign_args=(--ks "$keystore" --ks-key-alias luma)
 if [ -n "${LUMA_PASSWORD:-}" ]; then sign_args+=(--ks-pass env:LUMA_PASSWORD); fi
-"$tools/apksigner" sign "${sign_args[@]}" --out "$out/Luma-Camera-1.4-beta.apk" "$temp/aligned.apk"
-"$tools/zipalign" -c -p 4 "$out/Luma-Camera-1.4-beta.apk"
-"$tools/apksigner" verify --verbose --print-certs "$out/Luma-Camera-1.4-beta.apk"
-echo "Built $out/Luma-Camera-1.4-beta.apk"
+"$tools/apksigner" sign "${sign_args[@]}" --out "$out/Luma-Camera-1.5.apk" "$temp/aligned.apk"
+"$tools/zipalign" -c -p 4 "$out/Luma-Camera-1.5.apk"
+"$tools/apksigner" verify --verbose --print-certs "$out/Luma-Camera-1.5.apk"
+echo "Built $out/Luma-Camera-1.5.apk"

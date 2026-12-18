@@ -246,7 +246,9 @@ const CameraKit = (() => {
     return deadline(navigator.mediaDevices.getUserMedia({audio:true,video:false}),24000,'OpenTimeout',signal,stop);
   }
   // Only use a canvas when digital zoom is needed. 1× records the native video track.
-  function record(video,track,zoom,mic,finish,remaining) {
+  const avcTypes=['video/mp4;codecs=avc1','video/mp4;codecs=avc1.42E01F'];
+  const supportsAVC=()=>avcTypes.some(t=>MediaRecorder.isTypeSupported(t));
+  function record(video,track,zoom,mic,finish,remaining,requireAVC=false) {
     let canvasStream,request,recorder,ended=false,total=0,reason='';
     const parts=[];
     const clean=()=>{
@@ -277,8 +279,10 @@ const CameraKit = (() => {
         source=canvasStream.getVideoTracks()[0];
       }
       const stream=new MediaStream([source,...(mic?.getAudioTracks()||[])]);
-      const types=['video/mp4','video/webm;codecs=vp8'+(mic?',opus':''),'video/webm'];
-      for(const mimeType of [...types,'']) {
+      const types=requireAVC?avcTypes:mic?
+        ['video/mp4;codecs=avc1,mp4a.40.2','video/mp4;codecs=avc1,opus','video/webm;codecs=vp8,opus','video/webm','']:
+        [...avcTypes,'video/mp4','video/webm;codecs=vp8','video/webm',''];
+      for(const mimeType of types) {
         if (mimeType && !MediaRecorder.isTypeSupported(mimeType)) continue;
         try {
           recorder=new MediaRecorder(stream,mimeType?{mimeType}:{});
@@ -289,7 +293,7 @@ const CameraKit = (() => {
           };
           recorder.onstop=done;
           recorder.onerror=()=>terminate('Recording was interrupted. Check the clip before saving.');
-          recorder.start(1000);
+          recorder.start(4000);
           return {stop:terminate};
         } catch {
           if(recorder) recorder.onstop=recorder.onerror=recorder.ondataavailable=null;
@@ -298,6 +302,6 @@ const CameraKit = (() => {
       throw error('RecordingFailed');
     } catch(e) {clean();throw e;}
   }
-  return {deviceKey,list,stop,side,preferred,connect,photo,record,microphone,thumbnail,constraints};
+  return {deviceKey,list,stop,side,preferred,connect,photo,record,supportsAVC,microphone,thumbnail,constraints};
 })();
 
