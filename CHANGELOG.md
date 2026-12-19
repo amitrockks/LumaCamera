@@ -1,3 +1,24 @@
+## 1.7.0 — Computational Photography & Advanced Camera Controls
+
+Luma Camera 1.7.0 brings the same on-device photo processing to **Photo & video** and **Android photo**. Choose a working lens, compare two versions of the same shot and keep the one you prefer.
+
+### Photo styles
+
+- Choose **Original**, **Natural**, **Enhanced** or **Document** in Settings. Natural smooths small variations, Enhanced adds edge contrast, and Document also increases overall contrast.
+- Enable **Keep original too** in Photo & video, then tap **Save both** to save the pair in DCIM/Luma.
+- Adjust exposure when the active camera supports it.
+
+### Android photo controls
+
+- Check focus support, focal length, estimated field of view and maximum JPEG dimensions under **Lens & quality**. Tap the preview to check detail on a fixed-focus camera.
+- Use **Controls** for digital zoom, exposure, flash, the timer and a thirds grid. Available options vary by lens.
+- Choose **Best of 3** for a preview-based capture, or request the largest supported JPEG. Luma can fall back to the original or a preview if processing or capture fails.
+- Gallery photos use the physical orientation of the phone. Luma remembers controls for explicitly selected lenses.
+
+### Device testing
+
+On a Samsung Galaxy S20 FE 5G (SM-G781B) running Android 13, the working rear camera saved both the original and enhanced photos at **3000 × 4000 (12 MP)** in Photo & video. Other devices and lenses may provide different resolutions. Software enhancement cannot change the focus of a fixed lens.
+
 ## 1.6.0 — Camera diagnostics and advanced QR scanning
 
 ### Camera health

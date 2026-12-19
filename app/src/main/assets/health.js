@@ -67,7 +67,7 @@ function checkInfo(el,t){
     if(s.frameRate)facts.push(Math.round(s.frameRate)+' fps');
     if(c.zoom)facts.push('Zoom '+c.zoom.min+'–'+c.zoom.max+'×');
     if(typeof c.torch==='boolean')facts.push(c.torch?'Torch supported':'No torch control');
-    if(c.focusMode?.length)facts.push('Focus '+c.focusMode.join(', '));
+    if(c.focusMode?.length)facts.push(c.focusMode.every(m=>m==='manual'||m==='none')?'No browser autofocus reported':'Browser focus '+c.focusMode.join(', '));
   }catch{}
   return facts.join(' · ');
 }
@@ -92,7 +92,7 @@ function healthName(d,i){
   return cameraName(d.label)||'Camera '+(i+1);
 }
 function healthReport(rows,specs,date,device){
-  const text=['Luma Camera 1.6.0 — Camera health',date,device,'',
+  const text=['Luma Camera 1.7.0 — Camera health',date,device,'',
     'Photo & video tests. Results describe this session only. A dark or still scene can affect results.'];
   rows.forEach((r,i)=>{
     const label=healthName(r,i);

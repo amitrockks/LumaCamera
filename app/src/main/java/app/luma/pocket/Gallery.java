@@ -25,9 +25,17 @@ public final class Gallery {
     private long written, expected;
     private static final long LIMIT = 220L * 1024 * 1024;
 
-    Gallery(ContentResolver r) { resolver = r; }
+    private final String suffix;
+    private String pendingLabel="";
+    @JavascriptInterface public synchronized void photoLabel(int style){
+        String[] names={"_Original","_Natural","_Enhanced","_Document"};
+        pendingLabel=style>=0&&style<names.length?names[style]:"";
+    }
+    Gallery(ContentResolver r) { this(r,""); }
+    Gallery(ContentResolver r,String suffix) { resolver=r;this.suffix=suffix; }
 
     @JavascriptInterface public synchronized boolean begin(String mime, long total) {
+        String label=pendingLabel;pendingLabel="";
         if (item != null || total < 1 || total > LIMIT) return false;
         try {
             String ext;
@@ -39,7 +47,7 @@ public final class Gallery {
                 case "video/webm": ext=".webm"; break;
                 default: return false;
             }
-            String name = "Luma_" + new SimpleDateFormat("yyyyMMdd_HHmmss_SSS",Locale.US).format(new Date()) + ext;
+            String name = "Luma_" + new SimpleDateFormat("yyyyMMdd_HHmmss_SSS",Locale.US).format(new Date()) + suffix + (mime.startsWith("image/")?label:"") + ext;
             ContentValues v = new ContentValues();
             v.put(MediaColumns.DISPLAY_NAME, name);
             v.put(MediaColumns.MIME_TYPE, mime);

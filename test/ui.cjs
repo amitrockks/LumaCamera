@@ -320,6 +320,33 @@ const body=load('index.html').replace('./aperture.svg',data('aperture.svg','imag
   await tap('#saveAll');
   await p.waitForFunction(()=>window.writes===3&&document.querySelector('#unsaved').hidden);
   assert.equal(await p.locator('#saveAll').isVisible(),false);
+  await tap('#closeBtn');
+  await p.evaluate(()=>{
+    window.LumaPhotos={...LumaGallery,begin(){this.chunks=[];this.bytes=0;return true;},process(style){window.lastLook=style;return true;},
+      size(){return this.bytes;},read(){return this.chunks.shift();},abort(){}};
+    const cam=document.querySelector('video').srcObject.getVideoTracks()[0];
+    const old=cam.getSettings;
+    cam.getSettings=()=>({...old(),exposureCompensation:window.ev||0});
+    cam.getCapabilities=()=>({exposureCompensation:{min:-2,max:2,step:.5}});
+    cam.getConstraints=()=>({});
+    cam.applyConstraints=async c=>{window.ev=c.advanced[0].exposureCompensation;};
+  });
+  await tap('#prefs');await p.selectOption('#photoStyle','2');await tap('[data-option="keepOriginal"]');
+  await p.locator('#evLevel').fill('0.5');await p.waitForFunction(()=>window.ev===0.5);
+  await shot('styles');await tap('#closeBtn');
+  assert.equal((await prefs()).look,'Enhanced');
+  await tap('#shutter');await p.waitForSelector('#save');
+  assert.equal(await p.evaluate(()=>window.lastLook),2);
+  assert.match(await p.locator('#stats').textContent(),/Enhanced/);
+  assert.equal(await p.locator('#save span').textContent(),'Save both');
+  await tap('#save');await p.waitForFunction(()=>document.querySelector('#unsaved').hidden);
+  await tap('[data-shot="1"]');assert.match(await p.locator('#stats').textContent(),/Original/);
+  await tap('#closeBtn');await p.evaluate(()=>window.LumaPhotos.process=()=>false);
+  await tap('#shutter');await p.waitForSelector('#save');
+  assert.match(await p.locator('#stats').textContent(),/Original/);
+  assert.match(await p.locator('.warning').textContent(),/Enhancement unavailable/);
+  await tap('#save');await p.waitForFunction(()=>document.querySelector('#unsaved').hidden);
+  console.log('PASS: style persistence, live exposure, paired saves and fallback with simulated bridge.');
   await tap('#closeBtn');await tap('#powerBtn');
   assert.equal(await p.locator('#title').textContent(),'Saved camera');
   assert.equal(await p.locator('#guides').isVisible(),false);

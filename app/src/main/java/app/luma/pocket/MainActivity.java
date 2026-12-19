@@ -26,6 +26,7 @@ public final class MainActivity extends Activity {
     private WebView web;
     private final ExecutorService inventory=Executors.newSingleThreadExecutor();
     private Gallery gallery;
+    private PhotoBridge photos;
     private PhotoRequest request;
     private final QrReader qr=new QrReader();
     private Dialog qrReview;
@@ -110,6 +111,8 @@ public final class MainActivity extends Activity {
             });
             if(request==null){
                 web.addJavascriptInterface(gallery,"LumaGallery");
+                photos=new PhotoBridge(getCacheDir());
+                web.addJavascriptInterface(photos,"LumaPhotos");
                 web.addJavascriptInterface(new Audio(),"LumaAudio");
             }
             else web.addJavascriptInterface(new CaptureBridge(bytes->runOnUiThread(()->{
@@ -423,6 +426,7 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy(){
         if(web!=null) {
             web.removeJavascriptInterface("LumaGallery");
+            web.removeJavascriptInterface("LumaPhotos");
             web.removeJavascriptInterface("LumaAudio");
             web.removeJavascriptInterface("LumaCapture");
             web.removeJavascriptInterface("LumaPhone");
@@ -433,6 +437,7 @@ public final class MainActivity extends Activity {
         qr.close();
         inventory.shutdownNow();
         if(gallery!=null)gallery.abort();
+        if(photos!=null)photos.close();
         super.onDestroy();
     }
 }

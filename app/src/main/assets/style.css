@@ -180,10 +180,10 @@ h2{font-size:1.46rem;line-height:1.25;letter-spacing:-.045em;flex:1}
 .group svg{width:21px;height:21px;color:#c6cbd5}
 .group small{margin-top:3px}
 .row svg:last-child,.cameraRow>svg,.group summary svg{width:17px;height:17px;color:#9ca3ae}
-.setting input{appearance:none;width:46px;height:27px;padding:3px;margin:0;border:0;border-radius:20px;flex:none;background:#545965}
-.setting input:before{content:"";display:block;background:white;width:21px;height:21px;border-radius:50%;transition:transform .17s}
-.setting input:checked{background:var(--accent)}
-.setting input:checked:before{background:#111319;transform:translateX(19px)}
+.setting input[type=checkbox]{appearance:none;width:46px;height:27px;padding:3px;margin:0;border:0;border-radius:20px;flex:none;background:#545965}
+.setting input[type=checkbox]:before{content:"";display:block;background:white;width:21px;height:21px;border-radius:50%;transition:transform .17s}
+.setting input[type=checkbox]:checked{background:var(--accent)}
+.setting input[type=checkbox]:checked:before{background:#111319;transform:translateX(19px)}
 .select{position:relative}
 select{font-size:.94rem;appearance:none;border:0;border-radius:12px;background:#ffffff10;padding:12px 29px 12px 12px}
 .select svg{width:16px;height:16px;position:absolute;right:8px;top:50%;transform:translateY(-50%);pointer-events:none}
@@ -389,3 +389,10 @@ img#review{touch-action:pan-y}
 .resultActions button{min-height:44px;gap:4px;font-size:.91rem;font-weight:700}
 .resultActions svg{width:16px}
 #exportHint{margin:9px 2px 18px}
+#intro:not([hidden]){position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px;text-align:center;background:#090a0c;z-index:999;pointer-events:none;animation:introExit .28s 1.1s both}
+#intro strong{font-size:1.85rem;letter-spacing:-.04em;color:#fff}
+#intro span{font-size:clamp(.77rem,3.55vw,1rem);color:#ffda47}
+@keyframes introExit{from{opacity:1}to{opacity:0}}
+#evLevel{display:block;width:100%;min-height:36px;accent-color:#ffda47;appearance:auto}
+#evLabel{color:#ffda47;font-size:.86rem}
+#photoStyle{max-width:39vw}

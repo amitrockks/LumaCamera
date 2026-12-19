@@ -11,6 +11,14 @@ const feed=$('feed'),stage=$('stage'),panel=$('panel'),content=$('content');
 const modes=all('[data-mode]'),factors=all('[data-factor]');
 const kit=CameraKit;
 const requested=!!window.LumaCapture;
+if(!requested){
+  const intro=$('intro');
+  intro.querySelector('img').src=document.querySelector('.brand img').src;
+  intro.hidden=false;
+  const dismiss=()=>intro.remove();
+  setTimeout(dismiss,1450);
+  document.addEventListener('pointerdown',dismiss,{once:true});
+}
 if(requested){
   document.body.classList.add('request');
   modes.forEach(el=>el.hidden=el.dataset.mode!=='photo');
@@ -439,7 +447,7 @@ function cameras(tab='web',back=null){
     </div>
     <div id="choices" aria-live="polite"></div>
     <div class="pathHint">
-      <small>${native?'Android photo uses the preview. A lens marked “via” opens through a camera group.':'Missing a lens? Android photo may list more cameras with different numbers.'}</small>
+      <small>${native?'Open Lens & quality in Android photo for full JPEG or enhanced preview. A lens marked “via” opens through a camera group.':'Missing a lens? Android photo may list more cameras with different numbers.'}</small>
       <button id="alternate">${native?'Back to photo & video':'View Android cameras'}${icon('flip')}</button>
     </div>
     ${track?'<button class="wide pill subtle" id="turnOff">Turn camera off</button>':''}`,'cameraMenu',back);
@@ -750,6 +758,66 @@ async function beginVideo(withSound=settings.sound){
     render();
   }
 }
+const looks=['Original','Natural','Enhanced','Document'];
+const photoStyle=()=>looks.includes(settings.look)?looks.indexOf(settings.look):0;
+async function renderPhoto(blob,style){
+  const bridge=window.LumaPhotos;
+  if(!bridge||blob.size>24000000)throw Error('No processor');
+  try{
+    await transfer(blob,'image/jpeg',{
+      begin:(m,n)=>bridge.begin(m,n),append:p=>bridge.append(p),
+      finish:()=>bridge.process(style),abort:()=>bridge.abort()
+    });
+    const deadline=Date.now()+30000;
+    let size;
+    while((size=bridge.size())===0){
+      if(Date.now()>deadline)throw Error('Timeout');
+      await new Promise(done=>setTimeout(done,60));
+    }
+    if(size<1||size>48000000)throw Error('No output');
+    const parts=[];
+    for(let n=0;n<size;){
+      const raw=atob(bridge.read());
+      if(!raw.length||n+raw.length>size)throw Error('Incomplete photo');
+      const block=new Uint8Array(raw.length);
+      for(let j=0;j<raw.length;j++)block[j]=raw.charCodeAt(j);
+      parts.push(block);n+=block.length;
+      if(parts.length%6===0)await new Promise(done=>setTimeout(done,0));
+    }
+    const result=new Blob(parts,{type:'image/jpeg'});
+    const image=await createImageBitmap(result,{resizeWidth:168});
+    try{return {blob:result,thumb:kit.thumbnail(image)};}
+    finally{image.close();}
+  }finally{bridge.abort();}
+}
+function exposureControl(){
+  if(!track||requested||mode!=='photo')return '';
+  try{
+    const range=track.getCapabilities().exposureCompensation;
+    if(!range||!Number.isFinite(range.min)||!Number.isFinite(range.max)||range.min>=range.max)return '';
+    const current=track.getSettings().exposureCompensation??0;
+    return `<label class="setting">${icon('lens')}<span>Exposure <output id="evLabel">${current.toFixed(1)} EV</output>
+      <input id="evLevel" type="range" min="${range.min}" max="${range.max}" step="${range.step||0.1}" value="${current}"></span></label>`;
+  }catch{return '';}
+}
+function wireExposure(){
+  const slider=$('evLevel'),t=track;
+  if(!slider)return;
+  const output=$('evLabel');
+  slider.oninput=()=>output.textContent=Number(slider.value).toFixed(1)+' EV';
+  slider.onchange=async()=>{
+    slider.disabled=true;
+    const value=Number(slider.value),prev=t.getSettings().exposureCompensation??0;
+    try{
+      const opts=t.getConstraints();
+      await t.applyConstraints({...opts,advanced:[...(opts.advanced||[]).filter(c=>!('exposureCompensation' in c)),{exposureCompensation:value}]});
+      const actual=t.getSettings().exposureCompensation;
+      if(!Number.isFinite(actual)||Math.abs(actual-value)>Number(slider.step)*.51)throw Error();
+      slider.value=actual;
+    }catch{slider.value=prev;toast('This camera couldn’t apply that exposure.');}
+    finally{slider.oninput();slider.disabled=false;}
+  };
+}
 async function shoot(){
   if(!track || !feed.videoWidth || feed.readyState<2)return toast('Wait for a live preview, or try another camera.');
   if(mode==='video')return beginVideo();
@@ -759,12 +827,22 @@ async function shoot(){
     const flash=document.querySelector('.flash');
     flash.hidden=false;
     setTimeout(()=>flash.hidden=true,260);
-    const shot=await kit.photo(feed,track,digital,settings.previewOnly,requested);
+    const style=requested?0:photoStyle(),pair=style&&settings.keepOriginal;
+    const shot=await kit.photo(feed,track,digital,settings.previewOnly,requested||style>0);
     if(requested){
       await transfer(shot.blob,'image/jpeg',LumaCapture);
       return;
     }
-    addShot(shot.blob,thumb,'',shot.usedPreview);
+    if(!style)return addShot(shot.blob,thumb,'',shot.usedPreview,'Original');
+    toast('Processing '+looks[style]+'…');
+    let edited;
+    try{edited=await renderPhoto(shot.blob,style);}
+    catch{return addShot(shot.blob,thumb,'Enhancement unavailable. Your original is ready to save.',shot.usedPreview,'Original');}
+    if(edited.blob.size+(pair?shot.blob.size:0)>spaceLeft())
+      return addShot(shot.blob,thumb,'Low session space. Kept the original only.',shot.usedPreview,'Original');
+    const group=pair?{}:null;
+    if(pair)addShot(shot.blob,thumb,'',shot.usedPreview,'Original',group,true);
+    addShot(edited.blob,edited.thumb,'',shot.usedPreview,looks[style],group);
   }catch{toast('Couldn’t take a photo. Try the preview-only option in Settings.');}
   finally{busy=false;render();}
 }
@@ -813,12 +891,13 @@ function setThumb(){
   $('unsaved').textContent=count>99?'99+':count;
   label($('gallery'),shots.length?`Open gallery, ${shots.length} captures, ${count} unsaved`:'Open gallery');
 }
-function addShot(blob,thumb,reason,usedPreview=false) {
+function addShot(blob,thumb,reason,usedPreview=false,look='',group=null,quiet=false) {
   const video=blob.type.startsWith('video/');
   const ext=({'video/webm':'webm','video/mp4':'mp4','image/webp':'webp','image/jpeg':'jpg','image/png':'png'})[blob.type.split(';')[0]]||(video?'webm':'jpg');
   const name='Luma-'+new Date().toISOString().replace(/[-:]/g,'').replace('T','-').replace('.','-').slice(0,-1)+'.'+ext;
-  shots.unshift({blob,thumb,video,name,input:current,usedPreview,reason,url:URL.createObjectURL(blob),downloaded:false});
+  shots.unshift({blob,thumb,video,name,look,group,input:current,usedPreview,reason,url:URL.createObjectURL(blob),downloaded:false});
   setThumb();
+  if(quiet)return;
   if(settings.review||reason)gallery();
   else toast('Added to gallery. Save the capture to keep it.');
 }
@@ -827,6 +906,7 @@ async function saveBatch(batch,progress){
   for(const [i,shot] of batch.entries()){
     if(shot.downloaded)continue;
     const mime=shot.blob.type.split(';')[0]||(shot.video?'video/webm':'image/jpeg');
+    if(shot.look && LumaGallery.photoLabel)LumaGallery.photoLabel(looks.indexOf(shot.look));
     await transfer(shot.blob,mime,LumaGallery,n=>progress(i+1,n));
     shot.key=LumaGallery.savedKey();
     shot.downloaded=true;
@@ -878,7 +958,7 @@ function gallery(i=0){
     const w=s.video?preview.videoWidth:preview.naturalWidth;
     const h=s.video?preview.videoHeight:preview.naturalHeight;
     const size=s.blob.size>1e6?(s.blob.size/1e6).toFixed(1)+' MB':Math.ceil(s.blob.size/1000)+' KB';
-    stats.textContent=[s.usedPreview?'Preview':s.name.split('.').pop().toUpperCase(),w&&h?w+' × '+h:'',s.video&&Number.isFinite(preview.duration)?clockText(Math.round(preview.duration)):'',size].filter(Boolean).join(' · ');
+    stats.textContent=[s.look,s.usedPreview?'Preview':s.look?'':s.name.split('.').pop().toUpperCase(),w&&h?w+' × '+h:'',s.video&&Number.isFinite(preview.duration)?clockText(Math.round(preview.duration)):'',size].filter(Boolean).join(' · ');
   }
   preview.onload=preview.onloadedmetadata=dimensions;dimensions();
   preview.onerror=()=>{stats.textContent='Preview unavailable. Check the saved file.';};
@@ -891,6 +971,7 @@ function gallery(i=0){
   const tile=tiles[i];
   if(tile)tile.parentElement.scrollLeft=tile.offsetLeft-(tile.parentElement.clientWidth-tile.offsetWidth)/2;
 
+  const paired=()=>s.group?shots.filter(item=>item.group===s.group&&!item.downloaded):[];
   const save=$('save'),share=$('share'),batch=$('saveAll'),note=$('reminder');
   function sync(){
     setThumb();
@@ -903,7 +984,7 @@ function gallery(i=0){
     batch.hidden=n<2&&!(s.downloaded&&n);
     batch.textContent=`Save all (${n})`;
     save.disabled=s.downloaded;
-    save.lastElementChild.textContent=s.downloaded?'Saved':'Save to gallery';
+    save.lastElementChild.textContent=s.downloaded?'Saved':paired().length>1?'Save both':'Save to gallery';
     setIcon('save',s.downloaded?'check':'download');
     share.lastElementChild.textContent=s.downloaded?'Share':'Save & share';
     note.textContent=s.downloaded?'Saved in DCIM/Luma':'Only in this session. Save before leaving Luma.';
@@ -916,7 +997,7 @@ function gallery(i=0){
   async function publish(send,every=false){
     if(savingNow)return;
     if(!every&&s.downloaded){if(send)LumaPhone.share(s.key);return;}
-    const list=every?shots.filter(item=>!item.downloaded):[s];
+    const list=every?shots.filter(item=>!item.downloaded):!send&&paired().length>1?paired():[s];
     const controls=all('#panel button');
     savingNow=true;
     controls.forEach(b=>b.disabled=true);
@@ -970,6 +1051,9 @@ function prefs(){
     ${track?`<small class="note">Live · ${feed.videoWidth} × ${feed.videoHeight} · ${txt(cameraName(track.label)||titleFor(current))}</small>`:''}
     <h3>Capture</h3>
     <div class="group">
+      ${requested?'':`<label class="setting">${icon('lens')}<span>Photo style<small>Photo &amp; Video</small></span><span class="select"><select id="photoStyle">${looks.map((name,i)=>`<option value="${i}" ${i===photoStyle()?'selected':''}>${name}</option>`).join('')}</select>${icon('down')}</span></label>
+      ${toggle('keepOriginal','album','Keep original too','Review both versions and choose Save both.')}
+      ${exposureControl()}`}
       ${toggle('previewOnly','cam','Use preview for photos','Try this if full-size photos fail or look black.')}
       ${requested?'':toggle('review','album','Review after capture','Show each shot before taking the next.')}
       ${requested?'':`<label class="setting">${icon('movie')}<span>Video quality<small>Auto works on most cameras.</small></span><span class="select"><select id="quality">${choices}</select>${icon('down')}</span></label>
@@ -982,8 +1066,10 @@ function prefs(){
       <button class="row" id="direct">${icon('cam')}<span class="text">Android photo mode<small>Try additional lenses.</small></span>${icon('next')}</button>
     </div>
     ${track?`<button class="pill wide subtle" id="offRow">${icon('power')}Turn camera off</button>`:''}
-    <small class="about">Luma Camera · v1.6.0</small>`,'settings');
+    <small class="about">Recover what works. Enhance what's possible.<br>Luma Camera · v1.7.0</small>`,'settings');
   all('[data-option]').forEach(box=>box.onchange=()=>{settings[box.dataset.option]=box.checked;savePrefs();render();});
+  wireExposure();
+  if($('photoStyle'))$('photoStyle').onchange=e=>{settings.look=looks[Number(e.target.value)];savePrefs();};
   if($('prefer'))$('prefer').onclick=()=>{
     if(isSaved||!deviceId)forget();else remember();
     hidePanel();render();
@@ -1017,7 +1103,7 @@ function help(back=null){
       ${topic('How does video work?','Tap Video, then the red shutter. Use the microphone button to enable sound before recording. Leaving Luma stops recording. If a recording fails, try 1× zoom and Auto quality.')}
       ${topic('How do I scan a QR code?','Tap Scan to open the scanner. Fit the entire QR code inside the corners. Tap the image button at the top for a screenshot. The offline scanner uses ZXing Core 3.5.4. For payments, save the QR image and select it in your payment app’s scanner.')}
     </div>
-    <small class="about">Luma Camera · v1.6.0 · Works offline</small>`,'helpPanel',back);
+    <small class="about">Recover what works. Enhance what's possible.<br>Luma Camera · v1.7.0 · Works offline</small>`,'helpPanel',back);
   $('tryInput').onclick=()=>cameras('web',()=>help(back));
   $('direct').onclick=()=>cameras('android',()=>help(back));
 }

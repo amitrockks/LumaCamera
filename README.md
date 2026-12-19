@@ -5,15 +5,18 @@
 <h1 align="center">Luma Camera</h1>
 
 <p align="center">
+  <strong>Recover what works. Enhance what's possible.</strong><br>
   Find a working camera on your Android phone and open it again next time.
 </p>
 
 <p align="center">
-  <strong>v1.6.0</strong> · Android 10+ · Works offline
+  <strong>v1.7.0</strong> · Android 10+ · Works offline
 </p>
 
 <p align="center">
   <a href="#take-your-first-photo">Quick start</a> ·
+  <a href="#photo-styles-in-photo--video">Photo styles</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
   <a href="#camera-health">Camera health</a> ·
   <a href="#review-and-save-captures">Gallery</a> ·
   <a href="#use-luma-with-other-apps">App integration</a> ·
@@ -29,9 +32,11 @@ That observation led to Luma. It lets you choose which camera to open first and 
 
 Luma can only use cameras the phone makes available. It cannot repair hardware or change which camera another app opens.
 
+On that Samsung Galaxy S20 FE 5G (Android 13), Samsung Gallery showed **3000 × 4000 (12 MP)** for both the original and enhanced image saved from a single Photo & video capture. Available sizes depend on the lens and camera driver.
+
 ## Take your first photo
 
-Install the [Android build](#build-from-source) and open **Luma Camera**. Close other apps or browser tabs that may be using the camera.
+Download the [v1.7.0 APK](https://github.com/amitrockks/LumaCamera/releases/download/v1.7.0/Luma-Camera-v1.7.0.apk) or [build from source](#build-from-source) and open **Luma Camera**. Close other apps or browser tabs that may be using the camera.
 
 1. Tap **Open camera** to try the camera shown on the home screen. If you don’t know which one works, tap **Find working camera**. Allow camera access when prompted.
 2. Point the camera at a page of printed text. Press the shutter, then tap **Save to gallery**.
@@ -57,6 +62,14 @@ If an automatic rear preview ends unexpectedly, Luma can try another rear input 
 ### Export a report
 
 Tap **Save report** and choose a destination in Android’s file picker. The text report includes the phone model, Android version, test time, camera numbers, observations and reported specifications. It excludes images, opaque WebView IDs and serial numbers. Review the file before sharing it.
+
+## Photo styles in Photo & video
+
+Open **Settings → Photo style**. Original is the default. Natural, Enhanced and Document use the same offline JPEG processor as Android photo. Luma asks for the largest still size available. A preview fallback stays at preview resolution. Tap a gallery thumbnail to check its style, dimensions and preview status.
+
+Enable **Keep original too** to compare two versions from one shutter press. The session gallery opens on the processed image. Tap **Save both** to keep the pair in DCIM/Luma. **Save & share** acts on the selected image only. If processing fails, the original remains available. Save before leaving the app.
+
+With a live photo preview, Settings also shows exposure compensation when the current camera reports a usable range. Exposure applies to the active stream. Photo style and original-copy preferences persist. Video, QR scans and photos requested by another app bypass enhancement.
 
 ## Review and save captures
 
@@ -103,7 +116,7 @@ Install Luma Camera, then install the optional **Luma Request Test** app built w
 3. Try **Request thumbnail** and **Request gallery copy**. Only the gallery test should add a photo to DCIM/Luma. Repeat using Android photo mode.
 4. Uninstall the helper after testing. It is separate from the main app.
 
-For Java callers, use the [example activity](test/requester/TestActivity.java) with an Activity Result launcher or startActivityForResult. For a full image, supply a writable `content://` URI, ClipData and a write grant. Without an output the result is a thumbnail. Luma rejects file paths and ungranted destinations. WebView requests accept JPEG transfers up to 32 MiB. Android photo uses the preview resolution.
+For Java callers, use the [example activity](test/requester/TestActivity.java) with an Activity Result launcher or startActivityForResult. For a full image, supply a writable `content://` URI, ClipData and a write grant. Without an output the result is a thumbnail. Luma rejects file paths and ungranted destinations. WebView requests accept JPEG transfers up to 32 MiB. Open Lens & quality in Android photo for full JPEG or enhanced preview.resolution.
 
 ## Scan a QR code
 
@@ -118,12 +131,22 @@ Tap **Scan** beside **Video** to read a QR code with the current camera. Center 
 
 To try the scanner without opening a website or payment app, display the [sample QR code](test/fixtures/plain.png) on another screen. It should read **Luma QR test 2048**.
 
+## Lens details and photo quality
+
+Open **Android photo → Back 2** or choose another working lens. **Lens & quality** shows hardware details. **Controls** changes the photo mode, digital zoom, exposure, still flash, timer, grid and optional original copy. Tap the live photo preview to estimate local edge contrast. A blank surface can score poorly even in focus.
+
+- **Preview** is the recovery default. **Best of 3** compares preview frames and applies a light filter.
+- **Original** requests the largest reported JPEG. **Natural**, **Enhanced** and **Document** process one native JPEG with increasing edge contrast. Document also boosts overall contrast. This cannot refocus a fixed lens.
+- Select **Also save original** to compare the camera JPEG and processed image in DCIM/Luma. Processed images retain selected EXIF fields. If processing exceeds the memory budget or fails, Luma tries to save the original. If still capture fails, it tries the preview. Check the save message for the actual output.
+- The shutter uses physical orientation for gallery photos. Hold the phone upright or sideways before shooting. A flat phone keeps the last detected angle.
+- Explicit lens choices remember controls separately. Automatic searches, external requests and QR startup use recovery defaults. Flash requires a supported full JPEG mode. Digital zoom crops the scene and may reduce detail. Exposure settings depend on the camera.
+
 ## Choosing a camera
 
 | Mode | When to use it | What it saves |
 | --- | --- | --- |
 | **Photo & video** | Start here. Uses [WebView camera access](app/src/main/assets/media.js), the same approach a website uses. | Photos and videos. Use the mic button to toggle sound. |
-| **Android photo** | Try this if a camera is missing or the first mode cannot start a preview. Uses [Android’s Camera2 API](app/src/main/java/app/luma/pocket/DirectCamera.java) directly. | A JPEG from the portrait preview, saved directly to the gallery. |
+| **Android photo** | Try this if a camera is missing or the first mode cannot start a preview. Uses [Android’s Camera2 API](app/src/main/java/app/luma/pocket/DirectCamera.java) directly. | A preview, full JPEG or enhanced preview in DCIM/Luma. |
 
 With no saved preference, **Open camera** looks for the rear camera labeled **Camera 2** first, then tries the default rear input. Camera numbers vary across phones and can differ between modes.
 
@@ -165,7 +188,7 @@ export ANDROID_SDK_ROOT="$HOME/Library/Android/sdk"
 bash build.sh
 ```
 
-The script signs the APK, verifies alignment and signature, and writes `build/Luma-Camera-1.6.0.apk`. On first use, it creates a signing key at `~/.android/luma-local.p12`. Keep the key private and backed up. Updating an existing installation requires the same signing key.
+The script signs the APK, verifies alignment and signature, and writes `build/Luma-Camera-1.7.0.apk`. On first use, it creates a signing key at `~/.android/luma-local.p12`. Keep the key private and backed up. Updating an existing installation requires the same signing key.
 
 ## Testing
 

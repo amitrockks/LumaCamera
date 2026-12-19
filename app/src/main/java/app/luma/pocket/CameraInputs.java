@@ -64,7 +64,8 @@ final class CameraInputs {
             if(modes!=null){
                 boolean af=false;
                 for(int m:modes)if(m>=1&&m<=4)af=true;
-                parts.add(af?"Autofocus":"No autofocus listed");
+                Float distance=c.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
+                parts.add(distance!=null&&distance==0?"Fixed focus":af?"Autofocus":"No autofocus listed");
             }
             Float zoom=c.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM);
             if(zoom!=null)parts.add("Digital zoom up to "+zoom+"×");
