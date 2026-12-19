@@ -48,10 +48,45 @@ final class CameraInputs {
         result.sort(Comparator.comparingInt(CameraPlan::rank));
         return result;
     }
+    private static String specifications(CameraManager manager,CameraPlan plan){
+        CameraCharacteristics c=info(manager,plan.sensor==null?plan.parent:plan.sensor);
+        if(c==null)return "Details unavailable";
+        List<String> parts=new ArrayList<>();
+        try{
+            Integer level=c.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL);
+            String[] levels={"Limited","Full","Legacy","Level 3","External"};
+            if(level!=null&&level>=0&&level<levels.length)parts.add(levels[level]);
+            Integer angle=c.get(CameraCharacteristics.SENSOR_ORIENTATION);
+            if(angle!=null)parts.add("Sensor "+angle+"°");
+            Boolean flash=c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+            if(flash!=null)parts.add(flash?"Flash available":"No flash");
+            int[] modes=c.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
+            if(modes!=null){
+                boolean af=false;
+                for(int m:modes)if(m>=1&&m<=4)af=true;
+                parts.add(af?"Autofocus":"No autofocus listed");
+            }
+            Float zoom=c.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM);
+            if(zoom!=null)parts.add("Digital zoom up to "+zoom+"×");
+            android.util.Range<Integer>[] fps=c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
+            if(fps!=null&&fps.length>0){
+                int max=0;
+                for(android.util.Range<Integer> r:fps)max=Math.max(max,r.getUpper());
+                parts.add("AE up to "+max+" fps");
+            }
+            android.hardware.camera2.params.StreamConfigurationMap map=c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+            android.util.Size[] sizes=map==null?null:map.getOutputSizes(android.graphics.ImageFormat.JPEG);
+            if(sizes!=null&&sizes.length>0){
+                android.util.Size best=Collections.max(Arrays.asList(sizes),Comparator.comparingLong(s->(long)s.getWidth()*s.getHeight()));
+                parts.add("Max JPEG "+best);
+            }
+        }catch(RuntimeException ignored){}
+        return parts.isEmpty()?"Details unavailable":String.join(" · ",parts);
+    }
     static JSONArray json(CameraManager manager) {
         JSONArray cameras=new JSONArray();
         for(CameraPlan c:list(manager))try{
-            cameras.put(new JSONObject().put("id",c.key()).put("label",c.title()).put("side",c.facing).put("hint",c.hint));
+            cameras.put(new JSONObject().put("id",c.key()).put("label",c.title()).put("side",c.facing).put("hint",c.hint).put("specs",specifications(manager,c)));
         }catch(JSONException ignored){}
         return cameras;
     }

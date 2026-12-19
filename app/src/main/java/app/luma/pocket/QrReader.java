@@ -13,7 +13,7 @@ import java.util.function.Consumer;
 final class QrReader {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService work=Executors.newSingleThreadExecutor();
-    private int epoch;
+    private volatile int epoch;
     private boolean occupied;
 
     void cancel(){epoch++;occupied=false;}
@@ -43,7 +43,7 @@ final class QrReader {
     }
 
     void jpeg(String encoded,Consumer<QrCode> callback){
-        if(encoded==null || encoded.length()>700000 || occupied || work.isShutdown()){
+        if(encoded==null || encoded.length()>1400000 || occupied || work.isShutdown()){
             callback.accept(null);return;
         }
         occupied=true;
@@ -52,21 +52,66 @@ final class QrReader {
             BitmapFactory.Options options=new BitmapFactory.Options();
             options.inJustDecodeBounds=true;
             BitmapFactory.decodeByteArray(data,0,data.length,options);
-            if(options.outWidth>768||options.outHeight>768||options.outHeight<=0||options.outWidth<=0)return null;
+            if(options.outWidth>1024||options.outHeight>1024||options.outHeight<=0||options.outWidth<=0)return null;
             options.inJustDecodeBounds=false;
             return BitmapFactory.decodeByteArray(data,0,data.length,options);
         },result->{occupied=false;callback.accept(result);});
     }
     void bitmap(Bitmap bitmap,Consumer<QrCode> callback){run(()->bitmap,callback);}
-    void image(ContentResolver resolver,Uri uri,Consumer<QrCode> callback){
-        run(()->{
-            if(uri==null || !"content".equals(uri.getScheme()))return null;
-            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver,uri),(decoder,info,source)->{
-                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-                int w=info.getSize().getWidth(),h=info.getSize().getHeight();
-                int max=Math.max(w,h);
-                if(max>1920)decoder.setTargetSize(Math.max(1,(int)(1920.0*w/max)),Math.max(1,(int)(1920.0*h/max)));
+    static final class Photo {
+        QrCode code;
+        Bitmap preview;
+        boolean opened;
+        int width,height;
+    }
+
+    // Decode the selected region in oriented image coordinates. Never allocate
+    // a full camera-resolution RGB array just to inspect a small code.
+    private static Bitmap load(ContentResolver resolver,Uri uri,int limit,float x,float y,float fraction,Photo result) throws Exception {
+        return ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver,uri),(decoder,info,source)->{
+            decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+            decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB));
+            int w=info.getSize().getWidth(),h=info.getSize().getHeight();
+            result.width=w;result.height=h;
+            double scale=Math.min(1.0,(double)limit/Math.max(w,h));
+            int tw=Math.max(1,(int)Math.round(w*scale)),th=Math.max(1,(int)Math.round(h*scale));
+            decoder.setTargetSize(tw,th);
+            if(fraction>0){
+                int side=Math.max(1,Math.min(1600,Math.round(Math.min(tw,th)*fraction)));
+                int left=Math.max(0,Math.min(tw-side,Math.round(x*tw-side/2f)));
+                int top=Math.max(0,Math.min(th-side,Math.round(y*th-side/2f)));
+                decoder.setCrop(new Rect(left,top,left+side,top+side));
+            }
+        });
+    }
+
+    void image(ContentResolver resolver,Uri uri,float x,float y,Consumer<Photo> callback){
+        cancel();
+        final int token=epoch;
+        work.execute(()->{
+            Photo result=new Photo();
+            try{
+                if(uri==null||!"content".equals(uri.getScheme()))throw new IllegalArgumentException();
+                boolean manual=x>=0;
+                int last=0;
+                for(int limit:manual?new int[]{3840,2400,1600}:new int[]{1920,1600,1280,960}){
+                    if(token!=epoch)return;
+                    if(last!=0 && Math.max(result.width,result.height)<=limit)continue;
+                    Bitmap b=load(resolver,uri,limit,x,y,manual?.55f:0f,result);
+                    result.opened=true;
+                    last=limit;
+                    result.code=decode(b);
+                    if(result.code!=null)break;
+                }
+                if(manual && result.code==null && token==epoch)
+                    result.code=decode(load(resolver,uri,2048,x,y,.90f,result));
+                if(!manual && result.code==null && token==epoch)
+                    result.preview=load(resolver,uri,1080,0,0,0,result);
+            }catch(Exception unavailable){ /* Report file access separately from detection. */ }
+            ui.post(()->{
+                if(token==epoch)callback.accept(result);
+                else if(result.preview!=null)result.preview.recycle();
             });
-        },callback);
+        });
     }
 }

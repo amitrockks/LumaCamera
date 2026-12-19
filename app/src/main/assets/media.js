@@ -93,7 +93,7 @@ const CameraKit = (() => {
   // Automatic starts stay rear-only. A separate, explicit choice enables other inputs.
   // A manual tap must never silently substitute another device.
   async function connect({el,key,quality='auto',signal,scan=false,allInputs=false,manual=false,
-                          savedLabel='',onTry=()=>{},onResult=()=>{},onList=()=>{}}) {
+                          avoid=[],validate=null,savedLabel='',onTry=()=>{},onResult=()=>{},onList=()=>{}}) {
     check();
     let listed=await list();
     if(signal.aborted)throw error('Cancelled');
@@ -106,12 +106,16 @@ const CameraKit = (() => {
     }
     function schedule(devices) {
       const rear=devices.filter(d=>d.side==='environment');
-      if(scan && rear.some(d=>d.id===key))add(key,'auto','environment');
-      for(const d of rear.filter(d=>preferred(d.label))) {
+      const usable=rear.filter(d=>!avoid.includes(d.id));
+      const choices=usable.length?usable:rear;
+      if(scan && choices.some(d=>d.id===key))add(key,'auto','environment');
+      for(const d of choices.filter(d=>preferred(d.label))) {
         add(d.id,quality,'environment');add(d.id,'auto','environment');
       }
-      if(scan)rear.forEach(d=>add(d.id,'auto','environment'));
-      add('environment',quality,'environment');add('environment','auto','environment');
+      choices.forEach(d=>add(d.id,'auto','environment'));
+      if(!usable.length||usable.length===rear.length){
+        add('environment',quality,'environment');add('environment','auto','environment');
+      }
       if(scan && allInputs){
         devices.filter(d=>d.side!=='environment').forEach(d=>add(d.id,'auto',d.side));
         add('user');add('default');
@@ -127,7 +131,8 @@ const CameraKit = (() => {
     const savingChoice=!manual && !auto && !special.includes(key);
     if(!auto){
       const match=knownCamera();
-      if(manual || special.includes(key) || match || !listed.some(d=>d.label)){
+      if(!manual && avoid.includes(match?.id||key) && listed.some(d=>d.side==='environment'&&!avoid.includes(d.id)))auto=true;
+      else if(manual || special.includes(key) || match || !listed.some(d=>d.label)){
         const target=manual?key:match?.id||key;
         const expected=manual?listed.find(d=>d.id===key)?.side:side(savedLabel)||match?.side;
         add(target,quality,expected);add(target,'auto',expected);
@@ -152,7 +157,7 @@ const CameraKit = (() => {
           listed=await list();
           if(signal.aborted)throw error('Cancelled');
           onList(listed);
-          const match=listed.find(d=>preferred(d.label));
+          const match=listed.find(d=>preferred(d.label)&&!avoid.includes(d.id));
           if(match && match.id!==(info.deviceId?deviceKey(info.deviceId):id)){
             live.stop();live=null;el.srcObject=null;
             const remaining=queue.splice(0);
@@ -164,6 +169,8 @@ const CameraKit = (() => {
           }
         }
         const actual=info.deviceId?deviceKey(info.deviceId):id;
+        if(validate)await validate(live);
+        if(signal.aborted)throw error('Cancelled');
         onResult(id,true);
         return {track:live,id:actual,quality:q};
       }catch(err){
@@ -302,6 +309,6 @@ const CameraKit = (() => {
       throw error('RecordingFailed');
     } catch(e) {clean();throw e;}
   }
-  return {deviceKey,list,stop,side,preferred,connect,photo,record,supportsAVC,microphone,thumbnail,constraints};
+  return {probe:(el,id,signal)=>open(el,constraints(id),signal,true),deviceKey,list,stop,side,preferred,connect,photo,record,supportsAVC,microphone,thumbnail,constraints};
 })();
 

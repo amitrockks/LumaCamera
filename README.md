@@ -9,11 +9,12 @@
 </p>
 
 <p align="center">
-  <strong>v1.5</strong> · Android 10+ · Works offline
+  <strong>v1.6.0</strong> · Android 10+ · Works offline
 </p>
 
 <p align="center">
   <a href="#take-your-first-photo">Quick start</a> ·
+  <a href="#camera-health">Camera health</a> ·
   <a href="#review-and-save-captures">Gallery</a> ·
   <a href="#use-luma-with-other-apps">App integration</a> ·
   <a href="#scan-a-qr-code">QR scanning</a> ·
@@ -38,6 +39,24 @@ Install the [Android build](#build-from-source) and open **Luma Camera**. Close 
 4. Reopen Luma and tap **Open camera** to confirm the choice. The camera stays off until you start it.
 
 The home screen search tries rear cameras only. To try a specific lens, tap the camera name. To widen the search, turn on **Include front & other cameras** in that menu, then tap **Find working camera**.
+
+## Camera health
+
+Tap the pulse icon on the home screen or open **Settings → Camera health**. Point at a well-lit scene, move the phone slightly and tap **Test rear cameras**. Enable **Include front & other inputs** first to test all exposed inputs. Starting a test closes the current preview. Stop the test or close the panel at any time.
+
+Luma opens each Photo & video input separately, samples brightness and frame movement, and tries to decode a temporary photo. **Working** means those checks passed. A very dark or still scene can trigger a warning. Check the lighting and tap **Retest** before drawing conclusions. **Preview only** means full capture fell back to a preview image. No test images are saved.
+
+The Android photo section lists specifications reported by Camera2, including maximum JPEG size, sensor orientation, autofocus, digital zoom and flash where available. These are separate from the tested WebView inputs. A listed capability does not guarantee that a lens works.
+
+### Automatic recovery
+
+An explicit bookmark takes priority over the last successful rear input. After two failures within ten minutes, automatic searches temporarily prefer another rear input if one is available. Manual selections and **Retest** remain available. Use **Clear automatic camera history** to clear recent failures and the last automatic choice without removing a bookmark.
+
+If an automatic rear preview ends unexpectedly, Luma can try another rear input once. It avoids switching during capture, recording, external photo requests and manual selection.
+
+### Export a report
+
+Tap **Save report** and choose a destination in Android’s file picker. The text report includes the phone model, Android version, test time, camera numbers, observations and reported specifications. It excludes images, opaque WebView IDs and serial numbers. Review the file before sharing it.
 
 ## Review and save captures
 
@@ -90,9 +109,12 @@ For Java callers, use the [example activity](test/requester/TestActivity.java) w
 
 Tap **Scan** beside **Video** to read a QR code with the current camera. Center the entire code inside the yellow guide. Luma pauses when it finds a result. Use **Scan again** or tap the shutter to resume.
 
-- **Screenshots and photos** — Tap **From image** (the image button at the top of the Scan screen) and select a picture in the Android file picker.
+- **Screenshots and photos** — Tap **From image** (the image button at the top of the Scan screen) and select a picture in the Android file picker. If the full photo fails, tap the center of the QR code in the preview to scan that area at higher detail.
 - **Android photo mode** — Tap **Scan QR** to scan directly from the native preview. Choose **Stop scan** to return to photos.
-- **Links and payments** — Check the web address before tapping **Open link**. For a supported payment code, **Open UPI app** lets you choose a payment app. Verify the recipient and amount there before approving anything. Luma never asks for your PIN.
+- **Payment QR codes** — Tap **Save QR & open Google Pay** if available. In Google Pay, open the scanner and select the newest image in **DCIM/Luma**. For other apps choose **Save QR image** and import it from the app’s scanner if supported. Luma opens Google Pay normally without sending it a payment request or image.
+- **Bank and merchant formats** — Luma recognizes UPI links and checks the field lengths and CRC of EMV-style merchant codes. When a supported merchant code contains one unambiguous UPI ID, Luma displays it below the merchant name. Tap **Copy UPI ID** to copy just the address. A checksum cannot authenticate a merchant. Other encoded data can be inspected without constructing a payment link. Check the recipient and amount in your payment app. Check earlier transaction status before retrying.
+- **Privacy** — Saving is optional. Luma exports only the QR symbol, verifies it decodes to the same content, and omits the surrounding scene. Gallery images may sync to your backup service. Delete the image when finished.
+- **Links** — Check the address before opening a website.
 
 To try the scanner without opening a website or payment app, display the [sample QR code](test/fixtures/plain.png) on another screen. It should read **Luma QR test 2048**.
 
@@ -122,7 +144,7 @@ In **Android photo**, a label like **Back 3 via 0** means Luma requests sensor 3
 
 Luma requests camera access for capture and microphone access only when recording with sound enabled. The [manifest](app/src/main/AndroidManifest.xml) declares no internet or broad storage permissions.
 
-The [QR decoder](app/src/main/java/app/luma/pocket/QrCode.java) runs on the phone. Luma keeps no scan history and saves no scan frames. Copying a result puts it on the system clipboard. Opening a link or UPI request passes it to another app only after you choose that action.
+The [QR decoder](app/src/main/java/app/luma/pocket/QrCode.java) runs on the phone. Luma keeps no scan history. QR images are saved only on request. Copying a result puts it on the system clipboard. Only web links can open through the link button. Luma never submits a UPI payment intent.
 
 The app loads its interface from bundled files. [Gallery.java](app/src/main/java/app/luma/pocket/Gallery.java) publishes completed saves through Android MediaStore. Your phone’s gallery or backup service may sync saved files according to your settings.
 
@@ -143,7 +165,7 @@ export ANDROID_SDK_ROOT="$HOME/Library/Android/sdk"
 bash build.sh
 ```
 
-The script signs the APK, verifies alignment and signature, and writes `build/Luma-Camera-1.5.apk`. On first use, it creates a signing key at `~/.android/luma-local.p12`. Keep the key private and backed up. Updating an existing installation requires the same signing key.
+The script signs the APK, verifies alignment and signature, and writes `build/Luma-Camera-1.6.0.apk`. On first use, it creates a signing key at `~/.android/luma-local.p12`. Keep the key private and backed up. Updating an existing installation requires the same signing key.
 
 ## Testing
 
@@ -153,7 +175,7 @@ Run the camera selection, media saving, native routing, and QR decoding tests wi
 bash test/run.sh
 ```
 
-The optional [interface test](test/ui.cjs) uses Playwright and Chromium with simulated camera streams. It exercises search, camera selection, bookmarks, swipes, timers, simulated microphone denial and retry, MP4 indexing, gallery saves, interrupted saves, sharing and external photo requests. It also passes an image from a simulated preview through the Java QR decoder. Run `bash test/ui.sh` with both installed. Set `CHROME_BIN` to use an existing Chromium executable.
+The optional [interface test](test/ui.cjs) uses Playwright and Chromium with simulated camera streams. It exercises diagnostics, report content, recovery, search, camera selection, bookmarks, swipes, timers, simulated microphone denial and retry, MP4 indexing, gallery saves, interrupted saves, sharing and external photo requests. It also passes an image from a simulated preview through the Java QR decoder. Run `bash test/ui.sh` with both installed. Set `CHROME_BIN` to use an existing Chromium executable.
 
 **Testing on a phone?** Include the model, Android version, Luma version, mode, and exact camera label in your report. Record three results separately — whether the preview moved, whether the saved file was readable, and whether the same camera worked after relaunch. A description is enough. Please leave out personal photos and device identifiers.
 

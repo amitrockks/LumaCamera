@@ -35,6 +35,8 @@ public final class MainActivity extends Activity {
     private boolean askingCamera;
     private volatile boolean foreground;
     private final Soundtrack sound=new Soundtrack();
+    private static final int REPORT=35;
+    private String pendingReport;
     private int micToken;
     private String route=CameraPlan.REAR_SCAN, pinned="";
 
@@ -148,7 +150,7 @@ public final class MainActivity extends Activity {
             .replace("dusk.webp",data("dusk.webp","image/webp"));
         return text("index.html").replace("./aperture.svg",data("aperture.svg","image/svg+xml"))
             .replace("<!--STYLE-->","<style>"+css+"</style>")
-            .replace("<!--CODE-->","<script>"+text("media.js")+"\n"+text("movie.js")+"\n"+text("app.js")+"</script>");
+            .replace("<!--CODE-->","<script>"+text("media.js")+"\n"+text("movie.js")+"\n"+text("app.js")+"\n"+text("health.js")+"</script>");
     }
 
     private boolean allowed(String p){return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
@@ -215,6 +217,24 @@ public final class MainActivity extends Activity {
                 }
             });
         }
+        @JavascriptInterface public String deviceSummary(){
+            return Build.MANUFACTURER+" "+Build.MODEL+" · Android "+Build.VERSION.RELEASE;
+        }
+        @JavascriptInterface public void exportReport(String text){
+            if(text==null||text.length()>65536)return;
+            runOnUiThread(()->{
+                if(!foreground||request!=null||pendingReport!=null)return;
+                pendingReport=text;
+                try{
+                    startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
+                        .putExtra(Intent.EXTRA_TITLE,"Luma-Camera-Health.txt"),REPORT);
+                }catch(ActivityNotFoundException e){
+                    pendingReport=null;
+                    Toast.makeText(MainActivity.this,"No file picker available",Toast.LENGTH_LONG).show();
+                }
+            });
+        }
         @JavascriptInterface public void listCameras(int token) {
             // Release the synchronous JS bridge while Android queries camera metadata.
             runOnUiThread(()->{
@@ -271,6 +291,23 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int code,int result,Intent data) {
         super.onActivityResult(code,result,data);
+        if(code==REPORT){
+            String report=pendingReport;pendingReport=null;
+            Uri uri=data==null?null:data.getData();
+            if(result==RESULT_OK&&report!=null&&uri!=null&&"content".equals(uri.getScheme())){
+                inventory.execute(()->{
+                    boolean written=false;
+                    try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
+                        if(out==null)throw new IOException();
+                        out.write(report.getBytes(StandardCharsets.UTF_8));
+                        written=true;
+                    }catch(IOException|RuntimeException failure){written=false;}
+                    String message=written?"Report saved":"Couldn’t save report";
+                    runOnUiThread(()->Toast.makeText(MainActivity.this,message,Toast.LENGTH_SHORT).show());
+                });
+            }
+            return;
+        }
         if(code==DIRECT && request!=null){
             if(result==RESULT_OK){setResult(RESULT_OK,data);finish();}
             return;
@@ -291,12 +328,52 @@ public final class MainActivity extends Activity {
         super.onPostResume();
         if(pendingImage!=null){
             Uri selected=pendingImage;pendingImage=null;
-            qr.image(getContentResolver(),selected,code->{
+            Toast.makeText(this,"Scanning photo…",Toast.LENGTH_SHORT).show();
+            qr.image(getContentResolver(),selected,-1,-1,photo->{
                 if(!foreground||web==null||isFinishing()||isDestroyed())return;
-                if(code!=null)displayResult(code,false);
-                else Toast.makeText(this,"No readable QR code found. Choose a clearer image.",Toast.LENGTH_LONG).show();
+                if(photo.code!=null)displayResult(photo.code,false);
+                else if(photo.preview!=null)retryPhoto(selected,photo);
+                else Toast.makeText(this,photo.opened?"Couldn’t prepare the preview. Try a cropped copy.":
+                    "Couldn’t open this photo. Choose a local JPEG or PNG.",Toast.LENGTH_LONG).show();
             });
         }
+    }
+
+    private void retryPhoto(Uri uri,QrReader.Photo photo){
+        ImageView image=new ImageView(this);
+        image.setImageBitmap(photo.preview);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setContentDescription("Tap the center of the QR code to scan that area");
+        AlertDialog dialog=new AlertDialog.Builder(this)
+            .setTitle("Tap the center of the QR code")
+            .setMessage("No code found in the full photo ("+photo.width+" × "+photo.height+"). Tap to scan a smaller area.")
+            .setView(image).setNegativeButton("Close",null).create();
+        qrReview=dialog;
+        dialog.setOnDismissListener(d->{
+            image.setImageDrawable(null);
+            if(qrReview==dialog){qr.cancel();qrReview=null;}
+        });
+        image.setOnTouchListener((v,event)->{
+            if(event.getActionMasked()!=MotionEvent.ACTION_UP || !image.isEnabled())return true;
+            android.graphics.Matrix inverse=new android.graphics.Matrix();
+            if(!image.getImageMatrix().invert(inverse))return true;
+            float[] point={event.getX(),event.getY()};
+            inverse.mapPoints(point);
+            float x=point[0]/image.getDrawable().getIntrinsicWidth();
+            float y=point[1]/image.getDrawable().getIntrinsicHeight();
+            if(x<0||x>1||y<0||y>1)return true;
+            image.setEnabled(false);
+            dialog.setMessage("Scanning the selected area…");
+            qr.image(getContentResolver(),uri,x,y,area->{
+                if(!foreground||!dialog.isShowing()||isFinishing()||isDestroyed())return;
+                if(area.code!=null){dialog.dismiss();displayResult(area.code,false);return;}
+                image.setEnabled(true);
+                dialog.setMessage(area.opened?"Still unreadable. Tap again or try a closer, sharper photo.":
+                    "Couldn’t reopen this photo. Choose a local copy.");
+            });
+            return true;
+        });
+        dialog.show();
     }
     private void answerCamera(){
         askingCamera=false;

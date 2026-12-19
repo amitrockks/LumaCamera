@@ -12,7 +12,7 @@ const css=load('style.css')
  .replaceAll('dusk.webp',data('dusk.webp','image/webp'));
 const body=load('index.html').replace('./aperture.svg',data('aperture.svg','image/svg+xml'))
  .replace('<!--STYLE-->','<style>'+css+'</style>')
- .replace('<!--CODE-->',()=>'<script>'+load('media.js')+'\n'+load('movie.js')+'\n'+load('app.js')+'</script>');
+ .replace('<!--CODE-->',()=>'<script>'+load('media.js')+'\n'+load('movie.js')+'\n'+load('app.js')+'\n'+load('health.js')+'</script>');
 (async()=>{
  const exec=process.env.CHROME_BIN;
  const browser=await chromium.launch({headless:true,...exec?{executablePath:exec}:{}});
@@ -32,6 +32,8 @@ const body=load('index.html').replace('./aperture.svg',data('aperture.svg','imag
    window.resultsQR=[];window.samples=[];window.hold=false;window.picked=false;
    window.shared=[];
    window.LumaPhone={
+     deviceSummary(){return 'Test phone · Android 15';},
+     exportReport(s){window.report=s;},
      share(key){window.shared.push(key);},
      cancelCapture(){window.cancelled=true;},
      async scanFrame(token,base64){
@@ -74,6 +76,13 @@ const body=load('index.html').replace('./aperture.svg',data('aperture.svg','imag
      }};
      delete window.LumaGallery;
    }
+   window.ImageCapture=class {
+     constructor(t){this.t=t;}
+     async takePhoto(){
+       if(window.previewOnlyTest)throw Error('Still capture failed');
+       return new Promise(resolve=>this.t.canvas.toBlob(resolve,'image/jpeg'));
+     }
+   };
    const media=navigator.mediaDevices;
    media.enumerateDevices=async()=>devices;
    media.getUserMedia=async({video})=>{
@@ -85,10 +94,12 @@ const body=load('index.html').replace('./aperture.svg',data('aperture.svg','imag
      const stream=c.captureStream(25),t=stream.getVideoTracks()[0];
      const draw=()=>{ctx.fillStyle='#455067';ctx.fillRect(0,0,c.width,c.height);
        ctx.fillStyle='#ffffff';ctx.font='bold 33px sans-serif';ctx.fillText(id+' · '+Date.now(),80,200);
+       if(window.dark){ctx.fillStyle='#000';ctx.fillRect(0,0,640,480);}
        if(window.code?.complete){ctx.drawImage(window.code,204,124,232,232);}
        if(t.readyState==='live')requestAnimationFrame(draw);};draw();
+     t.canvas=c;
      Object.defineProperty(t,'label',{value:devices.find(d=>d.deviceId===id)?.label||''});
-     t.getSettings=()=>({deviceId:id,facingMode:id==='selfie'?'user':id==='working'?'environment':''});
+     t.getSettings=()=>({deviceId:id,facingMode:id==='selfie'?'user':id==='working'||id==='normal'?'environment':''});
      return stream;
    };
   });
@@ -98,6 +109,55 @@ const body=load('index.html').replace('./aperture.svg',data('aperture.svg','imag
   const prefs=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('luma-preferences-v1')));
   await p.goto('https://appassets.androidplatform.net/');
   await p.evaluate(()=>document.fonts.ready);await shot('idle');
+  await tap('#helpBtn');await shot('healthHome');
+  assert.deepEqual(await p.evaluate(()=>trials),[]);
+  await tap('#testNow');await p.waitForSelector('#exportHealth',{timeout:10000});
+  await shot('healthResults');
+  for(const [width,height] of [[320,568],[780,360]]){
+    await p.setViewportSize({width,height});
+    assert.ok(await p.evaluate(()=>document.querySelector('dialog').scrollWidth<=document.querySelector('dialog').clientWidth+1));
+    await shot('health'+width);
+  }
+  await p.setViewportSize({width:384,height:780});
+  assert.equal(await p.locator('#healthTitle').textContent(),'1 of 2 usable');
+  assert.deepEqual(await p.evaluate(()=>trials),['normal','working']);
+  assert.equal(await p.evaluate(()=>document.querySelector('#testFeed').srcObject),null);
+  assert.equal(await p.evaluate(()=>shots.length),0);
+  await tap('#exportHealth');
+  const report=await p.evaluate(()=>window.report);
+  assert.match(report,/Camera 2 · Back — Working/);
+  assert.doesNotMatch(report,/working|normal|base64|c1:|selfie/);
+  await tap('[data-test="0"]');await p.waitForSelector('#exportHealth');
+  assert.deepEqual(await p.evaluate(()=>coolingInputs()),['normal']);
+  await p.evaluate(()=>{window.fail=[];window.dark=true;});
+  await tap('[data-test="0"]');await p.waitForSelector('#exportHealth');
+  assert.match(await p.locator('#healthRows').textContent(),/Very dark/);
+  await p.evaluate(()=>window.dark=false);await tap('[data-test="0"]');await p.waitForSelector('#exportHealth');
+  assert.deepEqual(await p.evaluate(()=>coolingInputs()),[]);
+  await p.evaluate(()=>window.previewOnlyTest=true);
+  await tap('[data-test="1"]');await p.waitForSelector('#exportHealth');
+  assert.match(await p.locator('#healthRows').textContent(),/Preview only/);
+  assert.equal(await p.locator('#healthTitle').textContent(),'2 of 2 usable');
+  await tap('#healthAll');await tap('#testNow');
+  await p.waitForFunction(()=>window.trials.includes('selfie'));
+  await tap('#testNow');
+  assert.equal(await p.evaluate(()=>document.querySelector('#testFeed').srcObject),null);
+  await tap('#resetHealth');await tap('#closeBtn');
+  assert.equal((await prefs()).lastRear,undefined);
+  await tap('#prefs');await tap('#healthRow');await tap('#testNow');
+  await p.waitForFunction(()=>!!document.querySelector('#testFeed').srcObject);
+  await tap('#closeBtn');
+  assert.equal(await p.evaluate(()=>healthSession),null);
+  await p.evaluate(()=>localStorage.clear());await p.reload();
+  await p.evaluate(()=>window.fail=[]);
+  await tap('#enable');await active('working');await tap('#quickPin');
+  await p.evaluate(()=>document.querySelector('#feed').srcObject.getVideoTracks()[0].onended());
+  await active('normal');
+  assert.equal((await prefs()).preferred,'working');
+  assert.deepEqual(await p.evaluate(()=>trials),['working','normal']);
+  await p.evaluate(()=>localStorage.clear());await p.reload();
+  console.log('PASS: interrupted automatic preview recovered on a different rear input without changing the bookmark.');
+  console.log('PASS: rear scope, camera checks, dark input, cooldown, retest, report privacy and cancellation.');
   await tap('#source');await p.waitForSelector('[data-input="4"]');await shot('menu');
   assert.deepEqual(await p.evaluate(()=>trials),[]);
   await tap('#scan');await active('working');await tap('#source');await tap('#pinNow');

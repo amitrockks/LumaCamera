@@ -202,3 +202,52 @@ test('an obsolete remembered device with initially hidden names is retried by ex
   const r=await f.start({key:'obsolete',savedLabel:'camera 1, facing front'});
   assert.equal(r.id,'selfie');assert.deepEqual(f.tries,['obsolete','selfie']);
 });
+
+test('automatic recovery skips a cooling lens and manual retest can open it',async()=>{
+  const f=fixture();
+  assert.equal((await f.start({key:'working',avoid:['working']})).id,'normal');
+  assert.deepEqual(f.tries,['normal']);
+  assert.equal((await f.start({key:'working',manual:true,avoid:['working']})).id,'working');
+});
+test('a stalled preview is released before trying the next rear camera',async()=>{
+  const f=fixture();
+  const result=await f.start({scan:true,validate:t=>{
+    if(t.getSettings().deviceId==='working')throw new DOMException('Stalled','NoFrame');
+  }});
+  assert.equal(result.id,'normal');
+  assert.equal(f.streams[0].readyState,'ended');
+});
+
+function diagnosticFixture(){
+  const src=fs.readFileSync(path.join(assets,'health.js'),'utf8');
+  let now=1;
+  const context={settings:{},names:{},requested:false,savePrefs(){},cameraName:s=>s,
+    window:{addEventListener(){}},Date:{now:()=>now}};
+  vm.runInNewContext(src,context);
+  return {context,advance:ms=>{now+=ms;}};
+}
+test('camera checks distinguish dark scenes, still images and stalled streams',()=>{
+  const {frameVerdict}=diagnosticFixture().context;
+  assert.equal(frameVerdict(2,false,true),'Very dark');
+  assert.equal(frameVerdict(120,false,true),'Still image');
+  assert.equal(frameVerdict(120,false,false),'Stalled');
+  assert.equal(frameVerdict(120,true,true),'Working');
+});
+test('two failures temporarily defer a camera and success clears its history',()=>{
+  const {context:c,advance}=diagnosticFixture();
+  c.recordCheck('cam',false);
+  assert.equal(c.coolingInputs().length,0);
+  c.recordCheck('cam',false);
+  assert.equal(c.coolingInputs()[0],'cam');
+  advance(600001);
+  assert.equal(c.coolingInputs().length,0);
+  c.recordCheck('cam',false);c.recordCheck('cam',false);c.recordCheck('cam',true);
+  assert.equal(c.coolingInputs().length,0);
+});
+test('export keeps capability facts while dropping opaque IDs and custom names',()=>{
+  const c=diagnosticFixture().context;
+  const output=c.healthReport([{label:'SECRET webcam',id:'SECRET-id',side:'external',state:'Working'}],
+    [{label:'SECRET device',id:'SECRET-key',specs:'Sensor 90°'}],'Today','Test phone');
+  assert.match(output,/Sensor 90°/);
+  assert.doesNotMatch(output,/SECRET/);
+});

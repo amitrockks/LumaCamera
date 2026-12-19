@@ -26,7 +26,7 @@ const shots=[], maxBytes=160*1024*1024;
 const spaceLeft=()=>maxBytes-shots.reduce((n,s)=>n+s.blob.size,0);
 const names={preferred2:'Camera 2 · Back',environment:'Default back',user:'Default front',default:'System camera'};
 const savedPhotos=new Set();
-const firstChoice=()=>settings.nativePreferred?'@android':settings.preferred||'preferred2';
+const firstChoice=()=>settings.nativePreferred?'@android':settings.preferred||settings.lastRear||'preferred2';
 function cameraName(label){
   const simple=/^camera\s*#?\s*(\d+)\s*,?\s*(?:facing\s+)?(front|back|rear)$/i.exec(label||'');
   return simple?'Camera '+simple[1]+' · '+(simple[2].toLowerCase()==='front'?'Front':'Back'):label;
@@ -42,7 +42,7 @@ function titleFor(id){
   if(id==='@android')return (settings.nativePreferred?.label||'Camera')+' · Android';
   const i=devices.findIndex(d=>d.id===id);
   return names[id] || (i>=0?cameraName(devices[i].label)||'Unnamed input '+(i+1):'') ||
-    (id===settings.preferred?cameraName(settings.preferredLabel)||'Saved camera':'Camera');
+    (id===settings.preferred?cameraName(settings.preferredLabel)||'Saved camera':id===settings.lastRear?cameraName(settings.lastRearLabel)||'Last rear camera':'Camera');
 }
 try{Object.assign(settings,JSON.parse(localStorage.getItem('luma-preferences-v1')||'{}'));}catch{}
 current=firstChoice();
@@ -83,13 +83,14 @@ function queueFrame(delay=255){
     const w=feed.videoWidth,h=feed.videoHeight;
     if(!w||!h||feed.readyState<2||track.muted){queueFrame();return;}
     // Match the yellow guide and include a margin for the QR quiet zone.
-    const crop=Math.min(w,h)*.9/digital;
-    const size=Math.max(128,Math.min(640,Math.round(crop)));
+    const crop=Math.min(w,h)*(qrSequence%2===0 ? 0.9 : 1)/digital;
+    const size=Math.max(128,Math.min(1024,Math.round(crop)));
     try{
       if(!qrCanvas)qrCanvas=document.createElement('canvas');
       if(qrCanvas.width!==size||qrCanvas.height!==size)qrCanvas.width=qrCanvas.height=size;
       qrCanvas.getContext('2d',{alpha:false}).drawImage(feed,(w-crop)/2,(h-crop)/2,crop,crop,0,0,size,size);
-      const frame=qrCanvas.toDataURL('image/jpeg',.9).split(',')[1];
+      let frame=qrCanvas.toDataURL('image/jpeg',.94).split(',')[1];
+      if(frame.length>1350000)frame=qrCanvas.toDataURL('image/jpeg',.78).split(',')[1];
       const token=qrFlight=++qrSequence;
       qrWatchdog=setTimeout(()=>{if(qrFlight===token){qrFlight=0;queueFrame();}},2800);
       LumaPhone.scanFrame(token,frame);
@@ -136,7 +137,7 @@ $('imageQR').onclick=()=>{
 
 function hidePanel(){
   if(savingNow)return;
-  if(panel.open)panel.close();
+  if(panel.open){window.stopHealth?.();panel.close();}
   content.replaceChildren();
   queueFrame();
 }
@@ -146,6 +147,7 @@ function goBack(){
   else hidePanel();
 }
 function showPanel(title,html,cls='',back=null) {
+  window.stopHealth?.();
   stopFrames();
   $('toast').hidden=true;
   $('panelTitle').textContent=title;
@@ -195,7 +197,7 @@ function render(){
   label($('quickPin'),remembered?'Forget saved camera':'Remember current camera');
   $('quickPin').disabled=!device||locked;
   $('gridBtn').disabled=locked;
-  $('helpBtn').hidden=mode==='qr';
+  $('helpBtn').hidden=requested||mode==='qr';
   $('spinner').hidden=!loading;
   $('powerBtn').hidden=!live || !!(recorder||countdown||busy||starting);
   $('clock').hidden=!recorder;
@@ -282,7 +284,7 @@ function turnOff(){
   release();
   retryExact=false;current=firstChoice();idle();
 }
-async function start(key=current,scan=false,{manual=false,allInputs=false}={}) {
+async function start(key=current,scan=false,{manual=false,allInputs=false,recovery=''}={}) {
   if(!scan && key==='@android' && settings.nativePreferred && mode!=='video')
     return direct(settings.nativePreferred.id);
   if(key==='@android')key='preferred2';
@@ -300,8 +302,15 @@ async function start(key=current,scan=false,{manual=false,allInputs=false}={}) {
     const ok=await cameraPermission();
     if(signal.aborted)return;
     if(!ok)throw new DOMException('Camera permission needed','NotAllowedError');
-    const result=await kit.connect({el:feed,key,scan,signal,quality:scan?'auto':settings.quality,
-      manual,allInputs,savedLabel:settings.preferred===key?settings.preferredLabel||'':'',
+    let finding='';
+    const missed=new Set();
+    const result=await kit.connect({el:feed,key,scan,signal,quality:mode==='qr'?'1080':scan?'auto':settings.quality,
+      manual,allInputs,savedLabel:settings.preferred===key?settings.preferredLabel||'':key===settings.lastRear?settings.lastRearLabel||'':'',
+      avoid:manual?[]:[...coolingInputs(),recovery].filter(Boolean),
+      validate:scan?async t=>{
+        finding=await checkFrames(feed,t,signal);
+        if(finding==='Stalled')throw new DOMException('Stalled','NoFrame');
+      }:null,
       onList:list=>{if(list.length)devices=list;},
       onTry:id=>{
         if(scan){
@@ -310,19 +319,39 @@ async function start(key=current,scan=false,{manual=false,allInputs=false}={}) {
           $('details').textContent='Trying '+titleFor(id)+'…';
         }
       },
-      onResult:(id,success)=>results.set(id,success)
+      onResult:(id,success)=>{
+        results.set(id,success);
+        if(!success&&!missed.has(id)){
+          missed.add(id);recordCheck(id,false);
+        }
+      }
     });
     if(signal.aborted){result.track.stop();return;}
     current=result.id; track=result.track;
+    if(mode==="qr")tuneQr(track);
+    if(settings.failures?.some(r=>r.id===current))recordCheck(current,true);
+    if(!requested && kit.side(track.label)!=='user' && (!finding||finding==='Working') && track.getSettings().facingMode==='environment' && !settings.preferred && !settings.nativePreferred)
+      rememberRear(current,track.label);
     const thisTrack=track;
     const id=track.getSettings().deviceId;
     if(id)results.set(kit.deviceKey(id),true);
     if(settings.preferred===key && !scan && id && !manual && settings.preferredLabel && track.label===settings.preferredLabel){
       settings.preferred=current;savePrefs();
     }
-    if(key==='preferred2'&&!scan && !kit.preferred(track.label))toast('Using '+(track.label||'the available rear camera')+'.');
+    if(recovery)toast('Preview interrupted. Switched to '+titleFor(current)+'.');
+    else if(finding&&finding!=='Working')toast(healthNotes[finding]);
+    else if(key==='preferred2'&&!scan && !kit.preferred(track.label))toast('Using '+(track.label||'the available rear camera')+'.');
     else if(!scan && result.quality!==settings.quality)toast('Using automatic quality for this camera.');
-    track.onended=()=>{if (thisTrack===track){results.set(current,false);release();failed({name:'NoFrame'});}};
+    track.onended=()=>{
+      if(thisTrack!==track)return;
+      const lost=current;
+      const retry=!recovery&&!manual&&!requested&&!document.hidden&&!panel.open&&!recorder&&!busy&&!countdown&&!starting
+        &&thisTrack.getSettings().facingMode==='environment'
+        &&devices.some(d=>d.side==='environment'&&d.id!==lost);
+      results.set(lost,false);recordCheck(lost,false);release();
+      if(retry)start('preferred2',true,{recovery:lost});
+      else failed({name:'NoFrame'});
+    };
     let silence;
     track.onmute=()=>{silence=setTimeout(()=>{if(track===thisTrack && track.muted && !document.hidden)track.onended();},6500);};
     track.onunmute=()=>clearTimeout(silence);
@@ -351,7 +380,7 @@ function enable(){
 }
 $('enable').onclick=enable;
 $('recover').onclick=()=>{
-  if(state==='idle')start(settings.preferred||'preferred2',true);
+  if(state==='idle')start(settings.preferred||settings.lastRear||'preferred2',true);
   else if(state==='loading')turnOff();
   else if(fault==='NotAllowedError')help();
   else cameras();
@@ -374,6 +403,7 @@ window.androidPreference=(id,label)=>{
 };
 function forget(){
   delete settings.preferred;delete settings.preferredLabel;delete settings.nativePreferred;
+  delete settings.lastRear;delete settings.lastRearLabel;
   savePrefs();
   if(!track){current=firstChoice();retryExact=false;idle();}
   else render();
@@ -422,7 +452,7 @@ function cameras(tab='web',back=null){
   $('scan').onclick=()=>{
     const include=$('includeAll').checked;
     if(native)direct(include?'@all':'@rear');
-    else start(settings.preferred||'preferred2',true,{allInputs:include});
+    else start(settings.preferred||settings.lastRear||'preferred2',true,{allInputs:include});
   };
   function draw(list) {
     if(!valid())return;
@@ -559,8 +589,17 @@ $('delay').onclick=()=>{
 };
 $('enableSound').onclick=()=>$('sound').click();
 $('sound').onclick=()=>{settings.sound=!settings.sound;savePrefs();render();toast(settings.sound?'Microphone requested when recording starts.':'Video sound off');};
+async function tuneQr(t){
+  try{
+    const focus=t.getCapabilities?.().focusMode;
+    const opts={...t.getConstraints(),width:{ideal:1920},height:{ideal:1080}};
+    if(focus?.includes('continuous'))opts.advanced=[...(opts.advanced||[]),{focusMode:'continuous'}];
+    await t.applyConstraints(opts);
+  }catch{ /* Keep the working stream on cameras with limited controls. */ }
+}
 modes.forEach(b=>b.onclick=()=>{
   mode=b.dataset.mode;qrPaused=false;
+  if(mode==='qr' && track)tuneQr(track);
   if(!track && settings.nativePreferred)current=mode==='video'?'preferred2':firstChoice();
   if(state==='idle')idle();else render();
   if(mode==='qr' && !track && state!=='loading')enable();
@@ -919,8 +958,8 @@ function prefs(){
   const isSaved=deviceId&&deviceId===settings.preferred;
   const toggle=(name,symbol,title,sub)=>`<label class="setting">${icon(symbol)}<span>${title}<small>${sub}</small></span><input type="checkbox" role="switch" data-option="${name}" ${settings[name]?'checked':''}></label>`;
   const choices=[['auto','Auto'],['720','720p'],['1080','1080p'],['2160','4K']].map(([id,title])=>`<option value="${id}" ${settings.quality===id?'selected':''}>${title}</option>`).join('');
-  const saved=settings.nativePreferred?.label||cameraName(settings.preferredLabel||'')||'Camera 2 · Back';
-  const hasChoice=settings.preferred||settings.nativePreferred;
+  const saved=settings.nativePreferred?.label||cameraName(settings.preferredLabel||settings.lastRearLabel||'')||'Camera 2 · Back';
+  const hasChoice=settings.preferred||settings.nativePreferred||settings.lastRear;
   showPanel('Settings',`
     <h3>Camera</h3>
     <div class="group">
@@ -938,11 +977,12 @@ function prefs(){
     </div>
     <h3>Support</h3>
     <div class="group">
+      ${requested?'':'<button class="row" id="healthRow">'+icon('pulse')+'<span class="text">Camera health<small>Test lenses and export results</small></span>'+icon('next')+'</button>'}
       <button class="row" id="helpRow">${icon('help')}<span class="text">Camera help</span>${icon('next')}</button>
       <button class="row" id="direct">${icon('cam')}<span class="text">Android photo mode<small>Try additional lenses.</small></span>${icon('next')}</button>
     </div>
     ${track?`<button class="pill wide subtle" id="offRow">${icon('power')}Turn camera off</button>`:''}
-    <small class="about">Luma Camera · v1.5</small>`,'settings');
+    <small class="about">Luma Camera · v1.6.0</small>`,'settings');
   all('[data-option]').forEach(box=>box.onchange=()=>{settings[box.dataset.option]=box.checked;savePrefs();render();});
   if($('prefer'))$('prefer').onclick=()=>{
     if(isSaved||!deviceId)forget();else remember();
@@ -953,6 +993,7 @@ function prefs(){
     settings.quality=e.target.value;savePrefs();hidePanel();
     if(track)start(current,false,{manual:true});else toast('Quality will apply when you open the camera.');
   };
+  if($('healthRow'))$('healthRow').onclick=()=>healthDashboard(prefs);
   $('helpRow').onclick=()=>help(prefs);
   $('lensRow').onclick=()=>cameras('web',prefs);
   $('direct').onclick=()=>cameras('android',prefs);
@@ -974,13 +1015,13 @@ function help(back=null){
       ${topic('Where are my photos and videos?','The gallery in Luma only shows this session. Tap Save to gallery or Save all before leaving. Saved files are in DCIM/Luma. When the 160 MB session fills up, remove saved items from this session. Android photo saves directly unless another app requests a picture.')}
       ${topic('How can I share a capture?','Tap Save &amp; share in the session gallery, then choose a destination. Cancelling the share keeps the saved file. For an app request, check the picture and the requesting package before confirming.')}
       ${topic('How does video work?','Tap Video, then the red shutter. Use the microphone button to enable sound before recording. Leaving Luma stops recording. If a recording fails, try 1× zoom and Auto quality.')}
-      ${topic('How do I scan a QR code?','Tap Scan to open the scanner. Fit the entire QR code inside the corners. Tap the image button at the top for a screenshot. The offline scanner uses ZXing Core 3.5.4. Links and payment requests only open when you choose.')}
+      ${topic('How do I scan a QR code?','Tap Scan to open the scanner. Fit the entire QR code inside the corners. Tap the image button at the top for a screenshot. The offline scanner uses ZXing Core 3.5.4. For payments, save the QR image and select it in your payment app’s scanner.')}
     </div>
-    <small class="about">Luma Camera · v1.5 · Works offline</small>`,'helpPanel',back);
+    <small class="about">Luma Camera · v1.6.0 · Works offline</small>`,'helpPanel',back);
   $('tryInput').onclick=()=>cameras('web',()=>help(back));
   $('direct').onclick=()=>cameras('android',()=>help(back));
 }
-$('helpBtn').onclick=()=>help();
+$('helpBtn').onclick=()=>healthDashboard();
 window.handlePhoneBack=()=>{
   if(savingNow||busy)return 'handled';
   if(panel.open){goBack();return 'handled';}
@@ -991,6 +1032,7 @@ window.handlePhoneBack=()=>{
 };
 window.addEventListener('pagehide',turnOff);
 document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&!waitingForPhone)window.stopHealth?.();
   if(document.hidden && (track || pending) && !waitingForPhone && !micRequest)turnOff();
 });
 idle();

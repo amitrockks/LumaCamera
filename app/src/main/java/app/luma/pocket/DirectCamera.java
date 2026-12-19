@@ -32,6 +32,7 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
     private FrameLayout stage;
     private Button selector, snap, pin, scanQr;
     private View qrGuide;
+    private boolean wideQrFrame;
     private Dialog qrReview;
     private boolean scanning;
     private final QrReader qrReader=new QrReader();
@@ -229,11 +230,12 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
                 final Size best=size==null?sizes[0]:size;
                 Integer sensor=info.get(CameraCharacteristics.SENSOR_ORIENTATION);
                 boolean swap=sensor==null || sensor%180!=0;
-                ui.post(()->configure(token,choice,best,swap));
+                int[] focusModes=info.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
+                ui.post(()->configure(token,choice,best,swap,focusModes));
             }catch(Exception e){ui.post(()->fail(token));}
         });
     }
-    private void configure(int token,CameraPlan choice,Size size,boolean swap){
+    private void configure(int token,CameraPlan choice,Size size,boolean swap,int[] focusModes){
         if(token!=generation)return;
         try{
             int w=swap?size.getHeight():size.getWidth(),h=swap?size.getWidth():size.getHeight();
@@ -249,6 +251,11 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
                     try{
                         final CaptureRequest.Builder cfg=d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
                         cfg.addTarget(surface);
+                        if(scanning && focusModes!=null)for(int mode:focusModes){
+                            if(mode==CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE){
+                                cfg.set(CaptureRequest.CONTROL_AF_MODE,mode);break;
+                            }
+                        }
                         CameraCaptureSession.StateCallback setup=new CameraCaptureSession.StateCallback(){
                             @Override public void onConfigured(CameraCaptureSession s){
                                 if(token!=generation){s.close();return;}
@@ -295,12 +302,13 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
         if(!scanning||!resumed||!ready||choosing||!texture.isAvailable())return;
         int w=texture.getWidth(),h=texture.getHeight();
         if(w<=0||h<=0){ui.postDelayed(sample,350);return;}
-        float ratio=Math.min(1f,960f/Math.max(w,h));
+        wideQrFrame=!wideQrFrame;
+        float ratio=Math.min(1f,(wideQrFrame?1920f:1440f)/Math.max(w,h));
         Bitmap full=null,region;
         try{
             full=texture.getBitmap(Math.round(w*ratio),Math.round(h*ratio));
             if(full==null){ui.postDelayed(sample,350);return;}
-            int side=Math.max(1,(int)(Math.min(full.getWidth(),full.getHeight())*.92f));
+            int side=Math.max(1,(int)(Math.min(full.getWidth(),full.getHeight())*(wideQrFrame?1f:.92f)));
             region=Bitmap.createBitmap(full,(full.getWidth()-side)/2,(full.getHeight()-side)/2,side,side);
             if(region!=full)full.recycle();
         } catch(RuntimeException error){

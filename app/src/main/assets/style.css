@@ -366,3 +366,26 @@ img#review{touch-action:pan-y}
   *{transition:none!important}
   .flash{display:none}
 }
+
+/* Camera health */
+#helpBtn{color:var(--accent)}
+.healthHero,.resultHead,.resultActions,.resultActions button,.healthMark{display:flex;align-items:center}
+.healthHero{gap:13px;padding:17px;background:linear-gradient(120deg,#322d1b,#22232a);border-radius:18px}
+.healthHero strong{display:block;font-size:1.08rem;margin-bottom:4px}
+.healthMark{flex:none;width:40px;height:40px;justify-content:center;background:#ffda471a;border-radius:50%;color:var(--accent)}
+#testFeed{width:60px;height:68px;object-fit:cover;border-radius:10px;margin-left:auto;background:black}
+#healthMeter{height:4px;border-radius:6px;overflow:hidden;background:var(--raised);margin:14px 0}
+#healthMeter i{display:block;background:var(--accent);height:100%;transition:width .2s}
+#healthSetup .setting{padding-inline:2px}
+#content #healthSetup p,#content #healthSpecs p{font-size:.86rem}
+.resultCard{border-radius:16px;background:var(--raised);margin-top:12px;padding:15px 16px 9px}
+.resultHead{justify-content:space-between;gap:8px;flex-wrap:wrap}
+.resultHead b{font-size:.8rem}
+.good{color:var(--good)}
+.bad{color:var(--bad)}
+.warn,.resultActions button:last-child{color:var(--accent)}
+.resultCard small{margin:5px 0}
+.resultActions{margin-top:10px;border-top:1px solid var(--line);justify-content:space-between}
+.resultActions button{min-height:44px;gap:4px;font-size:.91rem;font-weight:700}
+.resultActions svg{width:16px}
+#exportHint{margin:9px 2px 18px}
