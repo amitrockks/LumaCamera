@@ -1,3 +1,9 @@
+## 1.8.0 — HDR (test build)
+
+- **Android photo → Controls → HDR** takes a normal, darker and brighter shot and merges them. It lines the shots up and leaves out areas where something moved.
+- If merging isn't possible, Luma saves the normal shot. Enable the original copy to keep both.
+- HDR needs a full-JPEG lens with exposure control. It doesn't use flash.
+
 ## 1.7.0 — Computational Photography & Advanced Camera Controls
 
 Luma Camera 1.7.0 brings the same on-device photo processing to **Photo & video** and **Android photo**. Choose a working lens, compare two versions of the same shot and keep the one you prefer.

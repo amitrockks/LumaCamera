@@ -34,17 +34,22 @@ final class FullPhoto {
                 }
                 if(!bitmap.compress(Bitmap.CompressFormat.JPEG,96,stream))return null;
             }finally{bitmap.recycle();}
-            ExifInterface src=new ExifInterface(new ByteArrayInputStream(input));
-            ExifInterface dst=new ExifInterface(temp.getAbsolutePath());
-            for(String tag:TAGS){
-                String value=src.getAttribute(tag);
-                if(value!=null)dst.setAttribute(tag,value);
-            }
-            dst.saveAttributes();
-            if(temp.length()<=0||temp.length()>48000000L)return null;
-            byte[] data=new byte[(int)temp.length()];
-            try(DataInputStream file=new DataInputStream(new FileInputStream(temp))){file.readFully(data);}
-            return data;
+            return withExif(temp,input);
         }finally{temp.delete();}
+    }
+
+    /** Copies selected camera metadata onto a rendered JPEG and returns its bytes. */
+    static byte[] withExif(File temp,byte[] source) throws IOException {
+        ExifInterface src=new ExifInterface(new ByteArrayInputStream(source));
+        ExifInterface dst=new ExifInterface(temp.getAbsolutePath());
+        for(String tag:TAGS){
+            String value=src.getAttribute(tag);
+            if(value!=null)dst.setAttribute(tag,value);
+        }
+        dst.saveAttributes();
+        if(temp.length()<=0||temp.length()>48000000L)return null;
+        byte[] data=new byte[(int)temp.length()];
+        try(DataInputStream file=new DataInputStream(new FileInputStream(temp))){file.readFully(data);}
+        return data;
     }
 }

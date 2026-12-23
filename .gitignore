@@ -4,7 +4,7 @@
 local.properties
 *.apk
 *.idsig
-*.aab
 *.keystore
 *.p12
 *.jks
+mybuild.sh
