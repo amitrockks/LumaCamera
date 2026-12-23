@@ -30,14 +30,17 @@ public final class HdrTest {
         return out;
     }
     static int[] merge(int[][] gray){
-        float[][] weights=Hdr.weights(gray,W,H);
-        int[][] colour=new int[gray.length][];
-        for(int k=0;k<gray.length;k++)colour[k]=rgb(gray[k]);
+        float[][] trust=new float[gray.length][];
+        int[][] response=new int[gray.length][],colour=new int[gray.length][];
+        for(int k=0;k<gray.length;k++){
+            colour[k]=rgb(gray[k]);
+            if(k>0){trust[k]=Hdr.trust(gray[0],gray[k],W,H);response[k]=Hdr.response(gray[0],gray[k]);}
+        }
         int[] result=new int[W*H],row=new int[W];
         int[][] rows=new int[gray.length][W];
         for(int y=0;y<H;y++){
             for(int k=0;k<gray.length;k++)System.arraycopy(colour[k],y*W,rows[k],0,W);
-            Hdr.mergeRow(rows,weights,W,H,y,W,H,row);
+            Hdr.mergeRow(rows,trust,response,W,H,y,W,H,row);
             for(int x=0;x<W;x++)result[y*W+x]=Hdr.luma(row[x]);
         }
         return result;
@@ -67,6 +70,19 @@ public final class HdrTest {
         check(clipped(merged)<clipped(normal)/3,"highlights "+clipped(normal)+" -> "+clipped(merged));
         check(mean(merged,10,W/2-30)>mean(normal,10,W/2-30)+8,"shadows were not lifted");
         System.out.println("PASS: clipped highlights recovered and shadows lifted.");
+
+        // Mid-tones must be exactly the normal shot: nothing to halo or soften.
+        for(int i=0;i<merged.length;i++)
+            if(normal[i]>=110&&normal[i]<=170)check(merged[i]==normal[i],"mid-tone changed");
+        // A misaligned bright frame must not smear edges into dark surroundings.
+        int[] edge=new int[W*H],lit=new int[W*H],off=new int[W*H];
+        for(int i=0;i<W*H;i++){
+            int x=i%W;
+            edge[i]=x%40<6?220:30;lit[i]=x%40<6?255:84;off[i]=(x+37)%40<6?255:84;
+        }
+        int[] good=merge(new int[][]{edge,lit}),bad=merge(new int[][]{edge,off});
+        for(int i=0;i<W*H;i++)if(edge[i]==30)check(bad[i]<=good[i]+2,"halo beside an edge");
+        System.out.println("PASS: mid-tones untouched and misaligned edges rejected.");
 
         // Identical input must come back unchanged.
         int[] same=merge(new int[][]{normal,normal.clone(),normal.clone()});

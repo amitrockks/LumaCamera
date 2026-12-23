@@ -88,9 +88,12 @@ final class HdrPhoto {
             }
             if(kept<2||!differs)return null;
 
-            int[][] planes=new int[kept][];
-            System.arraycopy(small,0,planes,0,kept);
-            float[][] weights=Hdr.weights(planes,sw,sh);
+            float[][] trust=new float[kept][];
+            int[][] response=new int[kept][];
+            for(int k=1;k<kept;k++){
+                trust[k]=Hdr.trust(small[0],small[k],sw,sh);
+                response[k]=Hdr.response(small[0],small[k]);
+            }
             merged=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
             int[][] rows=new int[kept][width];
             int[] out=new int[width],line=new int[width];
@@ -115,7 +118,7 @@ final class HdrPhoto {
                         for(int x=0;x<to;x++)rows[k][x]=line[0];
                         for(int x=to+length;x<width;x++)rows[k][x]=line[width-1];
                     }
-                    Hdr.mergeRow(rows,weights,sw,sh,y,width,height,out);
+                    Hdr.mergeRow(rows,trust,response,sw,sh,y,width,height,out);
                     merged.setPixels(out,0,width,0,y,width,1);
                 }
                 for(Bitmap strip:strips)strip.recycle();

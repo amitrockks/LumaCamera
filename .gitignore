@@ -7,4 +7,3 @@ local.properties
 *.keystore
 *.p12
 *.jks
-mybuild.sh

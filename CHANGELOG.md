@@ -1,3 +1,7 @@
+## 1.8.1 — HDR halo fix (test build)
+
+- HDR keeps mid-tones from the normal shot and uses the other shots only in shadows and highlights. This addresses halos and soft text seen in 1.8.0.
+
 ## 1.8.0 — HDR (test build)
 
 - **Android photo → Controls → HDR** takes a normal, darker and brighter shot and merges them. It lines the shots up and leaves out areas where something moved.
