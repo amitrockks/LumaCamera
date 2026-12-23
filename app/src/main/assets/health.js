@@ -92,7 +92,7 @@ function healthName(d,i){
   return cameraName(d.label)||'Camera '+(i+1);
 }
 function healthReport(rows,specs,date,device){
-  const text=['Luma Camera 1.8.1 — Camera health',date,device,'',
+  const text=['Luma Camera 1.8.4 — Camera health',date,device,'',
     'Photo & video tests. Results describe this session only. A dark or still scene can affect results.'];
   rows.forEach((r,i)=>{
     const label=healthName(r,i);

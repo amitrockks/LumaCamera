@@ -95,28 +95,36 @@ final class HdrPhoto {
                 response[k]=Hdr.response(small[0],small[k]);
             }
             merged=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
-            int[][] rows=new int[kept][width];
+            int[][][] rows=new int[kept][5][width];
             int[] out=new int[width],line=new int[width];
             for(int start=0;start<height;start+=STRIP){
                 int end=Math.min(height,start+STRIP);
                 Bitmap[] strips=new Bitmap[kept];
                 int[] origin=new int[kept];
                 for(int k=0;k<kept;k++){
-                    int first=Math.max(0,Math.min(height-1,start+shift[k][1]));
-                    int last=Math.max(first+1,Math.min(height,end+shift[k][1]));
+                    // Two extra rows on each side for the neighbourhood of the edge rows.
+                    int first=Math.max(0,Math.min(height-1,start-2+shift[k][1]));
+                    int last=Math.max(first+1,Math.min(height,end+2+shift[k][1]));
                     origin[k]=first;
                     strips[k]=decoders[k].decodeRegion(new Rect(0,first,width,last),null);
                     if(strips[k]==null)throw new IOException("Region unavailable");
                 }
                 for(int y=start;y<end;y++){
                     for(int k=0;k<kept;k++){
-                        int row=Math.max(0,Math.min(strips[k].getHeight()-1,y+shift[k][1]-origin[k]));
-                        strips[k].getPixels(line,0,width,0,row,width,1);
-                        int dx=shift[k][0],from=Math.max(0,dx),to=Math.max(0,-dx),length=width-Math.abs(dx);
-                        System.arraycopy(line,from,rows[k],to,length);
-                        // Repeat the edge pixel where the shifted frame has no data.
-                        for(int x=0;x<to;x++)rows[k][x]=line[0];
-                        for(int x=to+length;x<width;x++)rows[k][x]=line[width-1];
+                        // Slide the five-row window down by one, or fill it at the strip start.
+                        int from=4;
+                        if(y==start)from=0;
+                        else{int[] spare=rows[k][0];System.arraycopy(rows[k],1,rows[k],0,4);rows[k][4]=spare;}
+                        for(int j=from;j<5;j++){
+                            int source=Math.max(0,Math.min(height-1,y+j-2+shift[k][1]));
+                            int row=Math.max(0,Math.min(strips[k].getHeight()-1,source-origin[k]));
+                            strips[k].getPixels(line,0,width,0,row,width,1);
+                            int dx=shift[k][0],at=Math.max(0,dx),to=Math.max(0,-dx),length=width-Math.abs(dx);
+                            System.arraycopy(line,at,rows[k][j],to,length);
+                            // Repeat the edge pixel where the shifted frame has no data.
+                            for(int x=0;x<to;x++)rows[k][j][x]=line[0];
+                            for(int x=to+length;x<width;x++)rows[k][j][x]=line[width-1];
+                        }
                     }
                     Hdr.mergeRow(rows,trust,response,sw,sh,y,width,height,out);
                     merged.setPixels(out,0,width,0,y,width,1);

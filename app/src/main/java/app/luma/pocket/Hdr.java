@@ -136,7 +136,8 @@ final class Hdr {
 
     /** Smoothed map of where a small, aligned frame shows the same scene as the reference. */
     static float[] trust(int[] ref,int[] other,int w,int h){
-        return filter(filter(agreement(ref,other),w,h,true),w,h,false);
+        // No erosion: it left an unlifted band beside bright edges.
+        return filter(filter(agreement(ref,other),w,h,false),w,h,false);
     }
 
     private static float ramp(float t){
@@ -144,45 +145,83 @@ final class Hdr {
         return t*t*(3-2*t);
     }
 
+    private static void order(int[] v,int a,int b){
+        if(v[a]>v[b]){int t=v[a];v[a]=v[b];v[b]=t;}
+    }
+
+    /** Median of nine, which ignores isolated dark or bright dots. */
+    static int median9(int[] v){
+        order(v,1,2);order(v,4,5);order(v,7,8);order(v,0,1);order(v,3,4);order(v,6,7);
+        order(v,1,2);order(v,4,5);order(v,7,8);order(v,0,3);order(v,5,8);order(v,4,7);
+        order(v,3,6);order(v,1,4);order(v,2,5);order(v,4,7);order(v,4,2);order(v,6,4);
+        order(v,4,2);
+        return v[4];
+    }
+
     /**
-     * Blend one full-size row. rows[0] is the normal shot, and its mid-tones pass through
-     * untouched, so there are no blurred weights to cause halos. A brighter frame helps only
-     * in shadows and a darker one only in highlights. Each pixel must also match the exposure
-     * response, which keeps slightly misaligned edges from doubling.
-     * trust[k] and response[k] are unused for k=0.
+     * Blend one full-size row. rows[k][0..4] are frame k's rows y-2..y+2, and frame 0 is the
+     * normal shot, whose mid-tones pass through untouched. A brighter frame helps only in
+     * shadows and a darker one only in highlights. Brightness and movement are judged over a
+     * small area of similar pixels, so a noisy dot is blended like its surroundings instead of
+     * being left behind, while edges stay separate. trust[0] is unused.
      */
-    static void mergeRow(int[][] rows,float[][] trust,int[][] response,int sw,int sh,
+    static void mergeRow(int[][][] rows,float[][] trust,int[][] response,int sw,int sh,
                          int y,int width,int height,int[] out){
         float fy=Math.max(0,Math.min(sh-1,(y+.5f)*sh/height-.5f));
         int y0=(int)fy,y1=Math.min(sh-1,y0+1);
         float ty=fy-y0;
-        boolean[] brighter=new boolean[rows.length];
-        for(int k=1;k<rows.length;k++){
-            int total=0;
-            for(int v=20;v<=200;v++)total+=response[k][v]-v;
-            brighter[k]=total>0;
-        }
+        int[][] light=new int[5][width];
+        for(int j=0;j<5;j++)for(int x=0;x<width;x++)light[j][x]=luma(rows[0][j][x]);
+        int[] nine=new int[9],col=new int[25],row=new int[25];
         for(int x=0;x<width;x++){
-            int base=rows[0][x],l=luma(base);
-            float shadow=ramp((110-l)/90f),highlight=ramp((l-170)/75f);
-            float r=base>>16&255,g=base>>8&255,b=base&255;
-            float dr=0,dg=0,db=0;
-            if(shadow>0||highlight>0){
-                float fx=Math.max(0,Math.min(sw-1,(x+.5f)*sw/width-.5f));
-                int x0=(int)fx,x1=Math.min(sw-1,x0+1);
-                float tx=fx-x0;
-                for(int k=1;k<rows.length;k++){
-                    float amount=(brighter[k]?shadow:highlight)*.65f;
-                    if(amount==0)continue;
-                    float[] map=trust[k];
-                    float top=map[y0*sw+x0]+(map[y0*sw+x1]-map[y0*sw+x0])*tx;
-                    float bottom=map[y1*sw+x0]+(map[y1*sw+x1]-map[y1*sw+x0])*tx;
-                    amount*=top+(bottom-top)*ty;
-                    int p=rows[k][x];
-                    if(l>=6&&l<=249) // Clipped reference pixels cannot be checked.
-                        amount*=Math.max(0,Math.min(1,(40-Math.abs(luma(p)-response[k][l]))/24f));
-                    dr+=amount*((p>>16&255)-r);dg+=amount*((p>>8&255)-g);db+=amount*((p&255)-b);
+            int base=rows[0][2][x];
+            out[x]=base;
+            for(int j=0;j<3;j++)for(int i=0;i<3;i++)
+                nine[j*3+i]=light[j+1][Math.max(0,Math.min(width-1,x+i-1))];
+            int guide=median9(nine);
+            if(guide>=110&&guide<=170)continue; // Mid-tones are never changed.
+            // An isolated dark dot in a shadow is noise. Lines and text have dark neighbours.
+            int center=light[2][x];
+            if(guide<110&&guide-center>16){
+                int alike=0;
+                for(int j=1;j<4;j++)for(int i=-1;i<=1;i++)
+                    if(Math.abs(light[j][Math.max(0,Math.min(width-1,x+i))]-center)<=12)alike++;
+                if(alike<=2){ // Itself and at most one neighbour.
+                    int add=(guide-center)*4/5;
+                    base=0xff000000|Math.min(255,(base>>16&255)+add)<<16
+                        |Math.min(255,(base>>8&255)+add)<<8|Math.min(255,(base&255)+add);
+                    out[x]=base;
                 }
+            }
+            int count=0,sum=0;
+            for(int j=0;j<5;j++)for(int i=-2;i<=2;i++){
+                int xx=Math.max(0,Math.min(width-1,x+i)),v=light[j][xx];
+                if(Math.abs(v-guide)<=24){col[count]=xx;row[count]=j;count++;sum+=v;}
+            }
+            if(count==0)continue;
+            int l=(sum+count/2)/count;
+            // Ease off towards black, so dark objects keep their depth and contrast.
+            float shadow=guide<110?ramp((110-l)/90f)*(.2f+.8f*ramp(l/48f)):0,highlight=guide>170?ramp((l-170)/75f):0;
+            if(shadow==0&&highlight==0)continue;
+            float r=base>>16&255,g=base>>8&255,b=base&255,dr=0,dg=0,db=0;
+            float fx=Math.max(0,Math.min(sw-1,(x+.5f)*sw/width-.5f));
+            int x0=(int)fx,x1=Math.min(sw-1,x0+1);
+            float tx=fx-x0;
+            for(int k=1;k<rows.length;k++){
+                int total=0;
+                for(int n=0;n<count;n++)total+=luma(rows[k][row[n]][col[n]]);
+                int near=(total+count/2)/count;
+                // A frame that is brighter here helps shadows; a darker one helps highlights.
+                float amount=near>l?shadow*.65f:highlight*.65f;
+                if(amount==0)continue;
+                float[] map=trust[k];
+                float top=map[y0*sw+x0]+(map[y0*sw+x1]-map[y0*sw+x0])*tx;
+                float bottom=map[y1*sw+x0]+(map[y1*sw+x1]-map[y1*sw+x0])*tx;
+                amount*=top+(bottom-top)*ty;
+                if(l>=6&&l<=249) // Clipped reference pixels cannot be checked.
+                    amount*=Math.max(0,Math.min(1,(40-Math.abs(near-response[k][l]))/24f));
+                int p=rows[k][2][x];
+                dr+=amount*((p>>16&255)-r);dg+=amount*((p>>8&255)-g);db+=amount*((p&255)-b);
             }
             out[x]=0xff000000|Math.max(0,Math.min(255,(int)(r+dr+.5f)))<<16
                 |Math.max(0,Math.min(255,(int)(g+dg+.5f)))<<8|Math.max(0,Math.min(255,(int)(b+db+.5f)));

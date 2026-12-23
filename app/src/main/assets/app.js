@@ -1066,7 +1066,7 @@ function prefs(){
       <button class="row" id="direct">${icon('cam')}<span class="text">Android photo mode<small>Try additional lenses.</small></span>${icon('next')}</button>
     </div>
     ${track?`<button class="pill wide subtle" id="offRow">${icon('power')}Turn camera off</button>`:''}
-    <small class="about">Recover what works. Enhance what's possible.<br>Luma Camera · v1.8.1</small>`,'settings');
+    <small class="about">Recover what works. Enhance what's possible.<br>Luma Camera · v1.8.4</small>`,'settings');
   all('[data-option]').forEach(box=>box.onchange=()=>{settings[box.dataset.option]=box.checked;savePrefs();render();});
   wireExposure();
   if($('photoStyle'))$('photoStyle').onchange=e=>{settings.look=looks[Number(e.target.value)];savePrefs();};
@@ -1103,7 +1103,7 @@ function help(back=null){
       ${topic('How does video work?','Tap Video, then the red shutter. Use the microphone button to enable sound before recording. Leaving Luma stops recording. If a recording fails, try 1× zoom and Auto quality.')}
       ${topic('How do I scan a QR code?','Tap Scan to open the scanner. Fit the entire QR code inside the corners. Tap the image button at the top for a screenshot. The offline scanner uses ZXing Core 3.5.4. For payments, save the QR image and select it in your payment app’s scanner.')}
     </div>
-    <small class="about">Recover what works. Enhance what's possible.<br>Luma Camera · v1.8.1 · Works offline</small>`,'helpPanel',back);
+    <small class="about">Recover what works. Enhance what's possible.<br>Luma Camera · v1.8.4 · Works offline</small>`,'helpPanel',back);
   $('tryInput').onclick=()=>cameras('web',()=>help(back));
   $('direct').onclick=()=>cameras('android',()=>help(back));
 }

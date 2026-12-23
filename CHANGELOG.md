@@ -1,3 +1,15 @@
+## 1.8.4 — HDR contrast and dot cleanup (test build)
+
+- Lift shadows more gently and keep deep blacks. Remove isolated dark dots in shadows. HDR is experimental.
+
+## 1.8.3 — HDR speckle fix (test build)
+
+- Blend noisy dots with their surroundings and reduce the unlifted band beside bright edges.
+
+## 1.8.2 — HDR noise and shadows (test build)
+
+- Reduce speckles in dark areas and lift shadows more strongly.
+
 ## 1.8.1 — HDR halo fix (test build)
 
 - HDR keeps mid-tones from the normal shot and uses the other shots only in shadows and highlights. This addresses halos and soft text seen in 1.8.0.
