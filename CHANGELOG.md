@@ -1,28 +1,10 @@
-## 1.8.5 — Low light (test build)
+## 1.8.6 — Low light
 
-- **Android photo → Controls → Low light** averages four shots at one exposure to reduce grain, keeping the same colour and contrast. Moving areas stay as in the first shot.
-
-## 1.8.4 — HDR contrast and dot cleanup (test build)
-
-- Lift shadows more gently and keep deep blacks. Remove isolated dark dots in shadows. HDR is experimental.
-
-## 1.8.3 — HDR speckle fix (test build)
-
-- Blend noisy dots with their surroundings and reduce the unlifted band beside bright edges.
-
-## 1.8.2 — HDR noise and shadows (test build)
-
-- Reduce speckles in dark areas and lift shadows more strongly.
-
-## 1.8.1 — HDR halo fix (test build)
-
-- HDR keeps mid-tones from the normal shot and uses the other shots only in shadows and highlights. This addresses halos and soft text seen in 1.8.0.
-
-## 1.8.0 — HDR (test build)
-
-- **Android photo → Controls → HDR** takes a normal, darker and brighter shot and merges them. It lines the shots up and leaves out areas where something moved.
-- If merging isn't possible, Luma saves the normal shot. Enable the original copy to keep both.
-- HDR needs a full-JPEG lens with exposure control. It doesn't use flash.
+- **Low light** in Android photo (**Controls → Photo mode → Low light · 4 shots**) takes four shots at the same exposure, lines them up and averages them to reduce grain. Colour and brightness stay like a single shot, and areas that moved are taken from the first shot.
+- Enable **Also save original** to keep the first shot too. If merging isn't possible, Luma saves that shot.
+- Needs a lens with full-JPEG capture. It doesn't use flash. Hold still while it counts to four.
+- HDR was tried in test builds and left out: the single shot looked better.
+- **Updating from 1.7.0 or earlier:** this release is signed with a new key, so uninstall the old app first. Photos in DCIM/Luma stay; app settings are reset.
 
 ## 1.7.0 — Computational Photography & Advanced Camera Controls
 

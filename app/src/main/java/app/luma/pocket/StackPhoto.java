@@ -12,6 +12,29 @@ final class StackPhoto {
 
     private static int clamp(int v,int high){return Math.max(0,Math.min(high,v));}
 
+    static int[] gray(byte[] jpeg,int sample,int w,int h){
+        BitmapFactory.Options options=new BitmapFactory.Options();
+        options.inSampleSize=sample;options.inScaled=false;
+        Bitmap bitmap=BitmapFactory.decodeByteArray(jpeg,0,jpeg.length,options);
+        if(bitmap==null)return null;
+        if(bitmap.getWidth()!=w||bitmap.getHeight()!=h){
+            Bitmap resized=Bitmap.createScaledBitmap(bitmap,w,h,true);
+            if(resized!=bitmap)bitmap.recycle();
+            bitmap=resized;
+        }
+        int[] pixels=new int[w*h];bitmap.getPixels(pixels,0,w,0,0,w,h);bitmap.recycle();
+        for(int i=0;i<pixels.length;i++)pixels[i]=Align.luma(pixels[i]);
+        return pixels;
+    }
+
+    /** Full-resolution centre crop, used to make the coarse alignment exact. */
+    static int[] crop(BitmapRegionDecoder decoder,int left,int top,int side){
+        Bitmap bitmap=decoder.decodeRegion(new Rect(left,top,left+side,top+side),null);
+        int[] pixels=new int[side*side];bitmap.getPixels(pixels,0,side,0,0,side,side);bitmap.recycle();
+        for(int i=0;i<pixels.length;i++)pixels[i]=Align.luma(pixels[i]);
+        return pixels;
+    }
+
     /** shots[0] is the reference. Returns null when no other frame can be used. */
     @SuppressWarnings("deprecation")
     static byte[] render(File dir,byte[][] shots) throws IOException {
@@ -34,20 +57,20 @@ final class StackPhoto {
         File temp=null;
         try{
             for(int k=0;k<count;k++)decoders[k]=BitmapRegionDecoder.newInstance(shots[k],0,shots[k].length,false);
-            int[] reference=HdrPhoto.gray(shots[0],4,aw,ah);
+            int[] reference=gray(shots[0],4,aw,ah);
             long brightness=sum(reference);
             int[][] shiftX=new int[count-1][],shiftY=new int[count-1][];
             int[] source=new int[count-1];
             float[] gain=new float[count-1];
             int[][] tiles=new int[gw*gh][];
             for(int gy=0;gy<gh;gy++)for(int gx=0;gx<gw;gx++)
-                tiles[gy*gw+gx]=HdrPhoto.crop(decoders[0],gx*(width-TILE)/(gw-1),gy*(height-TILE)/(gh-1),TILE);
+                tiles[gy*gw+gx]=crop(decoders[0],gx*(width-TILE)/(gw-1),gy*(height-TILE)/(gh-1),TILE);
             int frames=0;
             for(int k=1;k<count;k++){
-                int[] plane=HdrPhoto.gray(shots[k],4,aw,ah);
+                int[] plane=gray(shots[k],4,aw,ah);
                 float ratio=(float)brightness/Math.max(1,sum(plane));
                 if(ratio<.85f||ratio>1.18f)continue; // Not the same exposure.
-                int[] coarse=Hdr.align(reference,plane,aw,ah,5);
+                int[] coarse=Align.align(reference,plane,aw,ah,5);
                 int dx=coarse[0]*4,dy=coarse[1]*4;
                 if(Math.abs(dx)>width/25||Math.abs(dy)>height/25)continue;
                 int[] xs=new int[gw*gh],ys=new int[gw*gh];
@@ -55,7 +78,7 @@ final class StackPhoto {
                 for(int gy=0;gy<gh;gy++)for(int gx=0;gx<gw;gx++){
                     int left=gx*(width-TILE)/(gw-1),top=gy*(height-TILE)/(gh-1);
                     int x=clamp(left+dx,width-TILE),y=clamp(top+dy,height-TILE);
-                    int[] fine=Hdr.align(tiles[gy*gw+gx],HdrPhoto.crop(decoders[k],x,y,TILE),TILE,TILE,3);
+                    int[] fine=Align.align(tiles[gy*gw+gx],crop(decoders[k],x,y,TILE),TILE,TILE,3);
                     int fx=x-left+fine[0],fy=y-top+fine[1];
                     xs[gy*gw+gx]=Math.max(dx-12,Math.min(dx+12,fx));
                     ys[gy*gw+gx]=Math.max(dy-12,Math.min(dy+12,fy));

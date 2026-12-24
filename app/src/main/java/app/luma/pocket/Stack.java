@@ -12,7 +12,7 @@ final class Stack {
         int[] out=new int[grid.length],nine=new int[9];
         for(int y=0;y<gh;y++)for(int x=0;x<gw;x++){
             for(int j=0;j<9;j++)nine[j]=grid[Math.max(0,Math.min(gh-1,y+j/3-1))*gw+Math.max(0,Math.min(gw-1,x+j%3-1))];
-            out[y*gw+x]=Hdr.median9(nine);
+            out[y*gw+x]=Align.median9(nine);
         }
         return out;
     }
@@ -34,7 +34,7 @@ final class Stack {
      */
     static void mergeRow(int[][] ref,int[][][] other,float[] gain,int frames,int width,int[] out){
         int[][] base=new int[3][width];
-        for(int j=0;j<3;j++)for(int x=0;x<width;x++)base[j][x]=Hdr.luma(ref[j][x]);
+        for(int j=0;j<3;j++)for(int x=0;x<width;x++)base[j][x]=Align.luma(ref[j][x]);
         float[] r=new float[width],g=new float[width],b=new float[width],total=new float[width];
         for(int x=0;x<width;x++){
             int p=ref[1][x];
@@ -44,7 +44,7 @@ final class Stack {
         for(int k=0;k<frames;k++){
             for(int x=0;x<width;x++){
                 float sum=0;
-                for(int j=0;j<3;j++)sum+=Hdr.luma(other[k][j][x])*gain[k]-base[j][x];
+                for(int j=0;j<3;j++)sum+=Align.luma(other[k][j][x])*gain[k]-base[j][x];
                 column[x]=sum;
             }
             for(int x=0;x<width;x++){

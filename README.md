@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong>v1.7.0</strong> · Android 10+ · Works offline
+  <strong>v1.8.6</strong> · Android 10+ · Works offline
 </p>
 
 <p align="center">
@@ -36,7 +36,7 @@ On that Samsung Galaxy S20 FE 5G (Android 13), Samsung Gallery showed **3000 × 
 
 ## Take your first photo
 
-Download the [v1.7.0 APK](https://github.com/amitrockks/LumaCamera/releases/download/v1.7.0/Luma-Camera-v1.7.0.apk) or [build from source](#build-from-source) and open **Luma Camera**. Close other apps or browser tabs that may be using the camera.
+Download the [v1.8.6 APK](https://github.com/amitrockks/LumaCamera/releases/download/v1.8.6/Luma-Camera-v1.8.6.apk) or [build from source](#build-from-source) and open **Luma Camera**. Close other apps or browser tabs that may be using the camera.
 
 1. Tap **Open camera** to try the camera shown on the home screen. If you don’t know which one works, tap **Find working camera**. Allow camera access when prompted.
 2. Point the camera at a page of printed text. Press the shutter, then tap **Save to gallery**.
@@ -137,6 +137,7 @@ Open **Android photo → Back 2** or choose another working lens. **Lens & quali
 
 - **Preview** is the recovery default. **Best of 3** compares preview frames and applies a light filter.
 - **Original** requests the largest reported JPEG. **Natural**, **Enhanced** and **Document** process one native JPEG with increasing edge contrast. Document also boosts overall contrast. This cannot refocus a fixed lens.
+- **Low light** takes four full JPEG shots and averages them to reduce grain. Hold still until it saves. Moving areas come from the first shot.
 - Select **Also save original** to compare the camera JPEG and processed image in DCIM/Luma. Processed images retain selected EXIF fields. If processing exceeds the memory budget or fails, Luma tries to save the original. If still capture fails, it tries the preview. Check the save message for the actual output.
 - The shutter uses physical orientation for gallery photos. Hold the phone upright or sideways before shooting. A flat phone keeps the last detected angle.
 - Explicit lens choices remember controls separately. Automatic searches, external requests and QR startup use recovery defaults. Flash requires a supported full JPEG mode. Digital zoom crops the scene and may reduce detail. Exposure settings depend on the camera.
@@ -173,7 +174,7 @@ The app loads its interface from bundled files. [Gallery.java](app/src/main/java
 
 ## Build from source
 
-The app installs as **Luma Camera** (`app.luma.pocket.beta`). The application ID is unchanged so a build signed with the existing key updates v1.4 in place.
+The app installs as **Luma Camera** (`app.luma.pocket.beta`). Version 1.8.6 uses a new signing key. If you have 1.7.0 or earlier installed, uninstall it first.
 
 ### Android Studio
 
@@ -188,7 +189,7 @@ export ANDROID_SDK_ROOT="$HOME/Library/Android/sdk"
 bash build.sh
 ```
 
-The script signs the APK, verifies alignment and signature, and writes `build/Luma-Camera-1.7.0.apk`. On first use, it creates a signing key at `~/.android/luma-local.p12`. Keep the key private and backed up. Updating an existing installation requires the same signing key.
+The script signs the APK, verifies alignment and signature, and writes `build/Luma-Camera-1.8.6.apk`. On first use, it creates a signing key at `~/.android/luma-local.p12`. Keep the key private and backed up. Updating an existing installation requires the same signing key.
 
 ## Testing
 
