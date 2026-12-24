@@ -1,3 +1,7 @@
+## 1.8.5 — Low light (test build)
+
+- **Android photo → Controls → Low light** averages four shots at one exposure to reduce grain, keeping the same colour and contrast. Moving areas stay as in the first shot.
+
 ## 1.8.4 — HDR contrast and dot cleanup (test build)
 
 - Lift shadows more gently and keep deep blacks. Remove isolated dark dots in shadows. HDR is experimental.

@@ -405,8 +405,8 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
         });
     }
     private static final int PREVIEW=0,FULL=1,ENHANCE=2;
-    private final String[] modes={"Preview","Original JPEG","Best of 3 previews","Natural","Enhanced","Document","HDR"};
-    private static final int HDR=6;
+    private final String[] modes={"Preview","Original JPEG","Best of 3 previews","Natural","Enhanced","Document","HDR","LowLight"};
+    private static final int HDR=6,LOW=7;
     private int mode,sensorRotation,deviceAngle,shotAngle;
     private OrientationEventListener tilt;
     private boolean fixed,gridOn,keepOriginal;
@@ -479,7 +479,7 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
         ScrollView scroll=new ScrollView(this);
         LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(px(20),0,px(20),px(8));scroll.addView(panel);
-        String[] labels={"Preview · Recovery","Original · Full JPEG","Best of 3 · Preview","Natural · Full JPEG","Enhanced · Full JPEG","Document · Full JPEG","HDR · 3 shots"};
+        String[] labels={"Preview · Recovery","Original · Full JPEG","Best of 3 · Preview","Natural · Full JPEG","Enhanced · Full JPEG","Document · Full JPEG","HDR · 3 shots","Low light · 4 shots"};
         Spinner qualityChoice=selectControl(panel,"Photo mode",labels,mode);
         List<Float> steps=new ArrayList<>();
         for(float z:new float[]{1,1.5f,2,4,8})if(z<=maxZoom)steps.add(z);
@@ -502,7 +502,7 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
         value.setText(evMax==evMin?"Exposure control unavailable":String.format(Locale.US,"Exposure  %+.2f EV",ev*evStep));
         panel.addView(exposure,-1,px(48));
         CheckBox lines=new CheckBox(this);lines.setText("Show thirds grid");lines.setChecked(gridOn);panel.addView(lines);
-        CheckBox both=new CheckBox(this);both.setText("Also save original with Natural, Enhanced, Document or HDR");both.setChecked(keepOriginal);panel.addView(both);
+        CheckBox both=new CheckBox(this);both.setText("Also save original with Natural, Enhanced, Document, HDR or Low light");both.setChecked(keepOriginal);panel.addView(both);
         new AlertDialog.Builder(this).setTitle("Photo controls").setView(scroll).setNegativeButton("Cancel",null)
             .setPositiveButton("Apply",(dialog,which)->{
                 if(!ready||stamp!=generation||saving)return;
@@ -525,7 +525,7 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
         if(!ready||saving||scanning)return;
         new AlertDialog.Builder(this).setTitle(wanted.title()+" · Lens details")
             .setMessage(specs+"\n\n"+(fixed?"Tap the preview to check detail. Focus is fixed.":"Tap the preview to check detail.")+
-                "\nNatural, Enhanced and Document process one full JPEG. Best of 3 compares preview frames.\nHDR merges three exposures without flash. Hold still until it saves.")
+                "\nNatural, Enhanced and Document process one full JPEG. Best of 3 compares preview frames.\nHDR merges three exposures. Low light averages four to reduce grain. Neither uses flash; hold still.")
             .setPositiveButton("Photo controls",(d,w)->showControls()).setNegativeButton("Close",null).show();
     }
     private final Runnable tick=new Runnable(){
@@ -622,10 +622,11 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
         }
         writePhoto(fallback,data,false);
     }
-    // HDR takes one still at a time, after the preview has settled on each exposure.
+    // HDR and Low light take one still at a time, after the preview has settled on each exposure.
     private List<byte[]> hdrShots;
     private int[] hdrSteps;
     private int hdrSettled;
+    private boolean stacking; // Same exposure for every shot (Low light).
     private boolean hdrArmed;
     private final Runnable hdrFire=this::fireHdr;
     private final Runnable hdrLost=this::endHdr;
@@ -634,9 +635,11 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
         if(backup==null){status.setText("Wait for a preview and try again.");return;}
         saving=true;updatePin();
         // Normal first, so there is always a usable photo. Then darker and brighter.
+        stacking=mode==LOW;
         List<Integer> steps=new ArrayList<>();
         steps.add(ev);
-        for(float stops:new float[]{-2f,1.5f}){
+        if(stacking)for(int i=0;i<3;i++)steps.add(ev);
+        else for(float stops:new float[]{-2f,1.5f}){
             int value=Math.max(evMin,Math.min(evMax,ev+Math.round(stops/evStep)));
             if(!steps.contains(value))steps.add(value);
         }
@@ -647,18 +650,19 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
     }
     private void meterHdr(){
         final int token=generation,index=hdrShots.size(),target=hdrSteps[index];
-        status.setText("HDR "+(index+1)+" of "+hdrSteps.length+" · hold still");
+        status.setText((stacking?"Low light ":"HDR ")+(index+1)+" of "+hdrSteps.length+" · hold still");
         hdrSettled=0;hdrArmed=true;
         try{
             previewRequest.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,target);
             if(index>0)previewRequest.set(CaptureRequest.CONTROL_AWB_LOCK,true);
+            if(index>0&&stacking)previewRequest.set(CaptureRequest.CONTROL_AE_LOCK,true);
             session.setRepeatingRequest(previewRequest.build(),new CameraCaptureSession.CaptureCallback(){
                 @Override public void onCaptureCompleted(CameraCaptureSession s,CaptureRequest r,TotalCaptureResult result){
                     if(token!=generation||hdrShots==null||hdrShots.size()!=index||!hdrArmed)return;
                     Integer applied=result.get(CaptureResult.CONTROL_AE_EXPOSURE_COMPENSATION);
                     Integer state=result.get(CaptureResult.CONTROL_AE_STATE);
                     boolean stable=(applied==null||applied==target)&&(state==null||
-                        state==CaptureResult.CONTROL_AE_STATE_CONVERGED||state==CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED);
+                        state==CaptureResult.CONTROL_AE_STATE_CONVERGED||state==CaptureResult.CONTROL_AE_STATE_LOCKED||state==CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED);
                     if(stable&&++hdrSettled==4){ui.removeCallbacks(hdrFire);ui.post(hdrFire);}
                 }
             },ui);
@@ -675,6 +679,7 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
             applyControls(shot);
             shot.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,hdrSteps[hdrShots.size()]);
             if(hdrShots.size()>0)shot.set(CaptureRequest.CONTROL_AWB_LOCK,true);
+            if(hdrShots.size()>0&&stacking)shot.set(CaptureRequest.CONTROL_AE_LOCK,true);
             shot.set(CaptureRequest.JPEG_ORIENTATION,PhotoDetail.rotation(sensorRotation,shotAngle,CameraPlan.FRONT.equals(wanted.facing)));
             shot.set(CaptureRequest.JPEG_QUALITY,(byte)96);
             session.capture(shot.build(),null,ui);
@@ -706,9 +711,12 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
         if(preview!=null)preview.recycle();
         final String input=wanted.key();
         final boolean pair=keepOriginal;
-        status.setText("Merging HDR · you can lower the phone");
+        final boolean low=stacking;
+        final String name=low?"Low light":"HDR",suffix=low?"_LowLight":"_HDR";
+        status.setText("Merging "+name+" · you can lower the phone");
         if(complete)try{
             previewRequest.set(CaptureRequest.CONTROL_AWB_LOCK,false);
+            previewRequest.set(CaptureRequest.CONTROL_AE_LOCK,false);
             previewRequest.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,ev);
             session.setRepeatingRequest(previewRequest.build(),null,ui);
         }catch(Exception failure){closeCameraKeepingSave();}
@@ -716,13 +724,16 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
         saver.execute(()->{
             byte[] merged=null;
             if(shots.size()>1)
-                try{merged=HdrPhoto.render(getCacheDir(),shots.toArray(new byte[0][]));}
+                try{
+                    byte[][] frames=shots.toArray(new byte[0][]);
+                    merged=low?StackPhoto.render(getCacheDir(),frames):HdrPhoto.render(getCacheDir(),frames);
+                }
                 catch(java.io.IOException|RuntimeException|OutOfMemoryError ignored){ /* Keep the normal shot. */ }
             boolean normal=false,hdr=false;
-            if(merged!=null)hdr=store("_HDR",merged);
+            if(merged!=null)hdr=store(suffix,merged);
             if(!hdr||pair)normal=store("_Original",shots.get(0));
-            final String message=hdr?(normal?"HDR + original":"HDR")+" saved in DCIM/Luma":
-                normal?"HDR couldn’t merge. Normal photo saved in DCIM/Luma":"Couldn’t save. Check available storage.";
+            final String message=hdr?(normal?name+" + original":name)+" saved in DCIM/Luma":
+                normal?name+" couldn’t merge. Normal photo saved in DCIM/Luma":"Couldn’t save. Check available storage.";
             final boolean any=hdr||normal;
             ui.post(()->{
                 saving=false;
@@ -772,7 +783,7 @@ public final class DirectCamera extends Activity implements TextureView.SurfaceT
     private void savePhoto(){
         if(!ready || saving)return;
         shotAngle=deviceAngle;
-        if(full()&&jpegReader!=null){if(mode==HDR)startHdr();else still();return;}
+        if(full()&&jpegReader!=null){if(mode==HDR||mode==LOW)startHdr();else still();return;}
         if(mode==ENHANCE){
             saving=true;updatePin();status.setText("Choosing the sharpest frame…");
             bestFrame(null,-1,3,generation);return;

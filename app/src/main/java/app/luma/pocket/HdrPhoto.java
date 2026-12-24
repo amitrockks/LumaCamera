@@ -8,7 +8,7 @@ final class HdrPhoto {
     private HdrPhoto(){}
     private static final int STRIP=128;
 
-    private static int[] gray(byte[] jpeg,int sample,int w,int h){
+    static int[] gray(byte[] jpeg,int sample,int w,int h){
         BitmapFactory.Options options=new BitmapFactory.Options();
         options.inSampleSize=sample;options.inScaled=false;
         Bitmap bitmap=BitmapFactory.decodeByteArray(jpeg,0,jpeg.length,options);
@@ -24,7 +24,7 @@ final class HdrPhoto {
     }
 
     /** Full-resolution centre crop, used to make the coarse alignment exact. */
-    private static int[] crop(BitmapRegionDecoder decoder,int left,int top,int side){
+    static int[] crop(BitmapRegionDecoder decoder,int left,int top,int side){
         Bitmap bitmap=decoder.decodeRegion(new Rect(left,top,left+side,top+side),null);
         int[] pixels=new int[side*side];bitmap.getPixels(pixels,0,side,0,0,side,side);bitmap.recycle();
         for(int i=0;i<pixels.length;i++)pixels[i]=Hdr.luma(pixels[i]);
